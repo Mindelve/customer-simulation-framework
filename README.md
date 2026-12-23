@@ -18,7 +18,7 @@ $sim = ".\.venv\Scripts\customer-sim.exe"
 
 ### Interfaccia web locale
 
-Dopo l'installazione, dalla radice del progetto basta un comando.
+Dopo l'installazione, fai doppio clic su [Avvia Simula.bat](Avvia%20Simula.bat) da Esplora file. Da PowerShell puoi avviare la stessa interfaccia dalla radice del progetto.
 
 ```powershell
 .\.venv\Scripts\python.exe launch_ui.py

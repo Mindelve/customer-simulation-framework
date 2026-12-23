@@ -1,0 +1,137 @@
+import argparse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+import re
+import webbrowser
+import yaml
+import jsonschema
+
+from customer_simulation import runner, codex, claude
+from customer_simulation.context import ROOT, read
+from .simulation import Simulation, archive, history, local_file
+
+
+UI = Path(__file__).resolve().parent
+STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "/buildings.png": ("buildings.png", "image/png"),
+}
+
+
+def catalog():
+    def sources(folder):
+        return {p.stem: read(p) for p in sorted((ROOT / folder).glob("*.md"))
+                if local_file(p) and re.fullmatch(r"[a-zA-Z0-9_-]+", p.stem)
+                and (folder != "protocols" or local_file(p.with_suffix(".json")))}
+
+    profiles = sources("profiles")
+    scenarios = sources("scenarios")
+    protocols = sources("protocols")
+    base = ROOT / "experiments"
+    materials = {p.relative_to(base).as_posix(): read(p)
+                 for p in sorted(base.rglob("*")) if p.suffix in (".md", ".txt")
+                 and local_file(p) and p.stat().st_size}
+    presets = {}
+    for path in sorted(base.rglob("*.y*ml")):
+        if not local_file(path) or path.suffix not in (".yaml", ".yml"):
+            continue
+        try:
+            config, _, _ = runner.plan(path)
+            config["variants"] = {k: (path.parent / v).resolve().relative_to(base).as_posix()
+                                  for k, v in config["variants"].items()}
+            if (set(config["profiles"]) <= profiles.keys() and config["scenario"] in scenarios
+                    and config["protocol"] in protocols and set(config["variants"].values()) <= materials.keys()):
+                presets[path.relative_to(base).as_posix()] = config
+        except (ValueError, KeyError, TypeError, OSError, yaml.YAMLError, jsonschema.SchemaError):
+            continue
+    if not presets:
+        raise ValueError("Nessuna configurazione valida in experiments/")
+    default = "demo/experiment.yaml" if "demo/experiment.yaml" in presets else next(iter(presets))
+    return dict(profiles=profiles, scenarios=scenarios, protocols=protocols,
+                presets=presets, default=default, materials=materials,
+                models={"codex": codex.MODELS, "claude": claude.MODELS})
+
+
+class Handler(BaseHTTPRequestHandler):
+    def send(self, body, mime, status=200):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy",
+                         "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+                         "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def respond(self, data, status=200):
+        self.send(json.dumps(data).encode(), "application/json", status)
+
+    def local(self):
+        return self.headers.get("Host") == f"127.0.0.1:{self.server.server_port}"
+
+    def do_GET(self):
+        if not self.local():
+            return self.send_error(403)
+        if self.path == "/api/catalog":
+            try:
+                return self.respond(catalog())
+            except (OSError, ValueError):
+                return self.respond({"error": "Controlla i profili e le configurazioni in experiments/."}, 400)
+        if self.path == "/api/current":
+            return self.respond(self.server.simulation.snapshot())
+        if self.path == "/api/history":
+            return self.respond(history())
+        if self.path.startswith("/api/history/"):
+            try:
+                return self.respond(archive(self.path.removeprefix("/api/history/")))
+            except (ValueError, KeyError, TypeError, OSError, yaml.YAMLError):
+                return self.respond({"error": "Risultati mancanti o non leggibili."}, 404)
+        if self.path in STATIC:
+            name, mime = STATIC[self.path]
+            path = UI / name
+            if path.is_file() and path.resolve().parent == UI:
+                return self.send(path.read_bytes(), mime)
+        self.send_error(404)
+
+    def do_POST(self):
+        if not self.local() or self.headers.get("Origin") != "http://" + self.headers["Host"]:
+            return self.respond({"error": "Origine non valida"}, 403)
+        if self.headers.get_content_type() != "application/json":
+            return self.respond({"error": "Formato JSON richiesto"}, 415)
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            if not 0 < length <= 1_000_000:
+                raise ValueError("Dimensione della richiesta non valida")
+            data = json.loads(self.rfile.read(length))
+            simulation = self.server.simulation
+            if self.path == "/api/preview":
+                return self.respond(simulation.preview(data, catalog()))
+            if self.path == "/api/start":
+                return self.respond(simulation.start(data["ticket"]), 202)
+            self.send_error(404)
+        except ValueError as exc:
+            self.respond({"error": str(exc)}, 400)
+        except (TypeError, KeyError, AttributeError, OSError, yaml.YAMLError, jsonschema.SchemaError):
+            self.respond({"error": "Configurazione non valida. Ricarica e verifica i file."}, 400)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Simula · interfaccia locale")
+    parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--no-browser", action="store_true")
+    args = parser.parse_args()
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        server.simulation = Simulation()
+        url = f"http://127.0.0.1:{server.server_port}/"
+        print(f"Simula · {url} · Ctrl+C per uscire", flush=True)
+        if not args.no_browser:
+            webbrowser.open(url)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

@@ -55,6 +55,16 @@ def report(directory, rows, metrics, output):
          provider=settings["provider"], model=model, effort=effort, thread_id=thread, **context))
 
 
+def calculate_metrics(rows):
+    return {
+        "synthetic": True, **summarize(rows),
+        "by_variant": {
+            key: summarize([r for r in rows if r["variant"] == key])
+            for key in sorted({r["variant"] for r in rows})
+        },
+    }
+
+
 def analyze(directory, qualitative=False):
     status = directory / "status.json"
     paths = sorted((directory / "responses").glob("*.json"))
@@ -67,11 +77,7 @@ def analyze(directory, qualitative=False):
     rows = [json.loads(read(path)) for path in paths]
     if not rows:
         raise ValueError("Nessuna risposta salvata")
-    metrics = {"synthetic": True, **summarize(rows)}
-    metrics["by_variant"] = {
-        key: summarize([r for r in rows if r["variant"] == key])
-        for key in sorted({r["variant"] for r in rows})
-    }
+    metrics = calculate_metrics(rows)
     output = directory / "analysis"
     output.mkdir(exist_ok=True)
     save(output / "metrics.json", metrics)

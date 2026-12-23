@@ -2,7 +2,7 @@ name: advertising_single
 provider: codex
 model: gpt-6-luna
 effort: low
-profiles: [ada]
+profiles: [marco_rinaldi]
 scenario: social_feed
 protocol: advertising
 variants:

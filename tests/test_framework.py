@@ -13,8 +13,8 @@ DEMO = runner.ROOT / "experiments/demo/experiment.yaml"
 class OrchestratorTests(unittest.TestCase):
     def test_states_and_failures(self):
         config, schema, jobs = runner.plan(DEMO)
-        self.assertEqual(len(jobs), 5)
-        self.assertEqual(len({j["instructions"] for j in jobs}), 5)
+        self.assertEqual(len(jobs), 6)
+        self.assertEqual(len({j["instructions"] for j in jobs}), 6)
         self.assertEqual(len({j["prompt"] for j in jobs}), 1)
         states = []
         config["concurrency"] = 1
@@ -63,7 +63,7 @@ class PlanTests(unittest.TestCase):
         path = DEMO.with_name("ab.yaml")
         config, schema, jobs = runner.plan(path, repetitions=2)
         self.assertEqual(len({runner.job_id(job) for job in jobs}), 4 * len(config["profiles"]))
-        a, b = [j for j in jobs if j["customer"] == "ada" and j["repetition"] == 1]
+        a, b = [j for j in jobs if j["customer"] == "marco_rinaldi" and j["repetition"] == 1]
         self.assertEqual(a["instructions"], b["instructions"])
         self.assertNotEqual(a["prompt"], b["prompt"])
         self.assertNotIn("senza installare", a["prompt"])
@@ -90,7 +90,7 @@ class PlanTests(unittest.TestCase):
 
 class OfflineWorkflowTests(unittest.TestCase):
     def test_saved_panel_and_repeat_analysis(self):
-        config, schema, jobs = runner.plan(DEMO.with_name("ab.yaml"), profiles=["ada"])
+        config, schema, jobs = runner.plan(DEMO.with_name("ab.yaml"), profiles=["marco_rinaldi"])
         response = dict.fromkeys(analysis.SCORES)
         response.update(first_reaction="Scorro oltre", attention=False, next_action="ignore",
                         objections=[], positive_signals=[], negative_signals=[], customer_feedback=None)
@@ -110,7 +110,7 @@ class OfflineWorkflowTests(unittest.TestCase):
             self.assertEqual(cli.call_count, 4)
             self.assertEqual(len(list((directory / "analysis").glob("*.md"))), 2)
             self.assertEqual(before, [p.read_bytes() for p in files])
-            runner.save(directory / "status.json", {"ada_A_1": "running"})
+            runner.save(directory / "status.json", {runner.job_id(jobs[0]): "running"})
             with self.assertRaises(ValueError):
                 analysis.analyze(directory, qualitative=True)
             self.assertEqual(cli.call_count, 4)

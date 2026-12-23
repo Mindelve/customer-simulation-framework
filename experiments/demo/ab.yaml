@@ -2,7 +2,13 @@ name: advertising_ab
 provider: codex
 model: gpt-6-luna
 effort: low
-profiles: all
+profiles:
+  - marco_rinaldi
+  - francesca_moretti
+  - andrea_bellini
+  - roberto_fumagalli
+  - matteo_galli
+  - elena_conti
 scenario: social_feed
 protocol: advertising
 variants:

@@ -1,0 +1,616 @@
+const $ = (s) => document.querySelector(s)
+const paths = {
+  cube: 'M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5M12 12v10',
+  chart: 'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
+  history: 'M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v6l3 2',
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0M9 9a3 3 0 1 1 5 2.2Q12 12 12 14M12 17h.01',
+  settings:
+    'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0M18 17a2.5 2.5 0 1 0-5 0 2.5 2.5 0 0 0 5 0',
+  play: 'M6 4Q6 2 8 3l13 8q1 1 0 2L8 21Q6 22 6 20z',
+  map: 'M3 5l6-3 6 3 6-3v17l-6 3-6-3-6 3zM9 2v17M15 5v17',
+  list: 'M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3',
+  expand: 'M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6',
+  pointer: 'M3 3l7 18 3-8 8-3zM13 13l7 7',
+  close: 'M6 6l12 12M6 18 18 6',
+  users:
+    'M3 21v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M17 3a4 4 0 0 1 0 8m1 4q4 1 4 6',
+  feed: 'M3 4h18v16H3zM3 9h18M7 14h5',
+  cpu: 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
+  ad: 'M3 9h5l12-5v16L8 15H3zM8 9v6l2 6H6l-2-6',
+}
+const icon = (name) =>
+  `<svg width="18" height="18" viewBox="0 0 24 24" fill="${name === 'play' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${paths[name]}"/></svg>`
+document.querySelectorAll('[data-icon]').forEach((i) => (i.outerHTML = icon(i.dataset.icon)))
+const esc = (s) =>
+  String(s ?? '').replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+  )
+const states = { pending: 'In attesa', running: 'In elaborazione', completed: 'Completato', failed: 'Errore' }
+const dot = (state) => `<span class="dot ${esc(state)}"></span>`
+$('.legend').innerHTML = Object.entries(states)
+  .map(([k, v]) => `<span>${dot(k)}${v}</span>`)
+  .join('')
+const dialog = $('#dialog')
+function modal(title, html, drawer = false) {
+  dialog.className = drawer ? 'drawer' : ''
+  dialog.innerHTML = `<div class="heading"><h2 id="modalTitle">${esc(title)}</h2><button aria-label="Chiudi" id="close">${icon('close')}</button></div>${html}`
+  $('#close').onclick = () => dialog.close()
+  if (!dialog.open) dialog.showModal()
+}
+dialog.onclick = (e) => {
+  const r = dialog.getBoundingClientRect()
+  if (
+    e.target === dialog &&
+    (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
+  )
+    dialog.close()
+}
+let people = [],
+  catalog,
+  draft,
+  current,
+  variant,
+  repetition = 1
+const pretty = (s) => (s.charAt(0).toUpperCase() + s.slice(1).replaceAll('_', ' ')).replace(/ ab$/i, ' A/B')
+const block = (title, text, open = false) =>
+  `<details ${open ? 'open' : ''}><summary>${esc(title)}</summary><pre>${esc(text)}</pre></details>`
+function profile(id) {
+  const text = catalog.profiles[id] || ''
+  const [name, ...role] = text.startsWith('# ') ? text.split('\n')[0].slice(2).split(',') : [id]
+  return {
+    id,
+    name,
+    role: role.join(',').trim(),
+    text,
+    image: [2, 1, 5, 4, 0, 3][Object.keys(catalog.profiles).indexOf(id) % 6],
+  }
+}
+function detail(p) {
+  selected = p.id
+  modal(
+    p.name,
+    `<p class="muted">${esc(p.role)} · ID ${esc(p.id)} · Variante ${esc(p.variant)} · Rip. ${esc(p.repetition)}</p>
+    <p class="row">${dot(p.status)}${states[p.status]} ${reaction(p)}</p>
+    ${p.error ? `<p class="error">${esc(p.error)}</p>` : ''}
+    ${p.structured ? `<h3>Prima reazione</h3><p>${esc(p.structured.first_reaction || '—')}</p>` : ''}
+    ${p.text ? block('Profilo attuale', p.text, !p.structured) : ''}
+    ${p.instructions ? block('Istruzioni originali', p.instructions) : ''}
+    ${p.prompt ? block('Prompt completo', p.prompt) : ''}
+    ${p.structured ? block('Risultati strutturati', JSON.stringify(p.structured, null, 2), true) : ''}
+    ${p.raw != null ? block('Risposta originale', p.raw) : ''}`,
+    true,
+  )
+}
+let selected
+dialog.onclose = () => {
+  selected = null
+}
+let asList = false
+const city = $('#city')
+function draw() {
+  const n = people.length,
+    w = city.clientWidth,
+    h = city.clientHeight
+  if (!n || !w) return city.replaceChildren()
+  // Alternate wide and narrow rows so neighbouring buildings share a diagonal.
+  const capacity = w < 530 ? (n > 6 ? 3 : 2) : Math.ceil(Math.sqrt(n * 1.6))
+  const rows = Math.ceil(n / capacity)
+  const cols = Math.ceil(n / rows)
+  const counts = Array.from(
+    { length: rows },
+    (_, i) => Math.floor(n / rows) + (i >= rows - (n % rows) ? 1 : 0),
+  )
+  if (rows === 3 && n % rows) {
+    const side = n % rows === 1 ? 2 : 0
+    ;[counts[1], counts[side]] = [counts[side], counts[1]]
+  }
+  const alternate = rows > 1 && counts.every((v, i) => !i || v !== counts[i - 1])
+  const wide = w > 680 && rows > 1
+  const stagger = n === 5 && cols === 3
+  const step = wide ? (alternate ? 0.64 : 0.82) : 1.04
+  const height = 1 + (rows - 1) * step + (stagger ? 0.12 : 0)
+  const size = Math.max(50, Math.min(340, w / (cols + (alternate ? 0.55 : 1)), (h - 44 - 35 * rows) / height))
+  const points = []
+  const gap = Math.min(w / (cols + (alternate ? 0 : 0.5)), (n > 6 ? 2 : 1.72) * size)
+  for (let r = 0; r < rows; r++) {
+    const count = counts[r]
+    const offset = wide && !alternate ? (r % 2 ? 0.25 : -0.25) : 0
+    for (let i = 0; i < count; i++) {
+      const front = stagger && r === 1 && i === 1
+      const top = (h - height * size - 35 * rows) / 2
+      points.push([
+        w / 2 + (i - (count - 1) / 2 + offset) * gap,
+        top + (r * step + (front ? 0.89 : 0.77)) * size + 35 * r,
+      ])
+    }
+  }
+  city.className = asList ? 'listing' : ''
+  let lines = ''
+  for (const [x, y] of points) {
+    for (const [a, b] of points) {
+      if (b - y > size * 0.4 && b - y < size * 1.12 + 35 && Math.abs(a - x) < size * 1.1)
+        lines += `<path d="M${x} ${y}L${a} ${b}"/>`
+    }
+  }
+  city.innerHTML =
+    (asList ? '' : `<svg class="roads" width="100%" height="100%">${lines}</svg>`) +
+    people
+      .map((p, i) => {
+        const [x, y] = points[i],
+          image = p.image ?? i % 6
+        const style = asList ? '' : `left:${x}px;top:${y}px;width:${size}px`
+        return `<button class="building" style="${style}" title="${esc(p.name)} · ${esc(states[p.status])}">
+      <span class="model ${image > 2 ? 'lower' : ''}" style="background-position:${(image % 3) * 50}% ${image > 2 ? 100 : 0}%"></span>
+      <span class="tag">${dot(p.status)}${esc(p.name)}${reaction(p, !asList)}</span>
+      ${asList ? `<span>${esc(p.role)}</span><span>${states[p.status]}</span>` : ''}</button>`
+      })
+      .join('')
+  city.querySelectorAll('button').forEach((el, i) => (el.onclick = () => detail(people[i])))
+}
+new ResizeObserver(() => {
+  if (people.length && city.clientWidth) draw()
+}).observe(city)
+function view(list) {
+  asList = list
+  $('#map').setAttribute('aria-pressed', !list)
+  $('#list').setAttribute('aria-pressed', list)
+  draw()
+}
+$('#map').onclick = () => view(false)
+$('#list').onclick = () => view(true)
+function expand() {
+  const full = $('#panel').classList.toggle('full')
+  $('#expand').setAttribute('aria-label', full ? 'Riduci vista' : 'Espandi vista')
+}
+$('#expand').onclick = expand
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !dialog.open && $('#panel').classList.contains('full')) expand()
+})
+
+async function api(path, body) {
+  const res = await fetch(
+    '/api/' + path,
+    body
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
+      : {},
+  )
+  if (!res.ok) throw new Error((await res.json()).error || 'Richiesta non valida')
+  return res.json()
+}
+function message(error) {
+  $('#error').hidden = !error
+  $('#error').textContent = error?.message || ''
+  const offline = error instanceof TypeError
+  $('.server').innerHTML =
+    dot(offline ? 'failed' : 'completed') + (offline ? 'Server non raggiungibile' : 'Server locale')
+}
+function showPanel() {
+  const c = current.config
+  const total = current.jobs.length
+  const done = current.jobs.filter((j) => j.status === 'completed').length
+  $('#title').textContent = pretty(c.name)
+  const failed = current.jobs.filter((j) => j.status === 'failed').length
+  const phase = {
+    pending: 'pending',
+    running: 'running',
+    analyzing: 'running',
+    finished: failed ? 'failed' : 'completed',
+    error: 'failed',
+    incomplete: 'pending',
+  }[current.phase]
+  $('#phase').innerHTML =
+    dot(phase) +
+    (current.phase === 'incomplete'
+      ? 'Archivio parziale'
+      : current.phase === 'analyzing'
+        ? 'Analisi'
+        : failed && phase === 'failed'
+          ? 'Con errori'
+          : states[phase])
+  $('#configure').hidden = current.phase !== 'pending'
+  $('#configure').disabled = $('#launch').disabled = busy()
+  $('#launch').innerHTML =
+    icon('play') +
+    (busy()
+      ? 'Simulazione in corso'
+      : current.phase === 'pending'
+        ? 'Avvia simulazione'
+        : 'Nuova simulazione')
+  $('#results').hidden = !current.metrics
+  $('.hint').innerHTML = current.metrics
+    ? icon('chart') + esc(current.analysis) + ' · Seleziona un edificio per leggere la risposta.'
+    : icon('pointer') + 'Seleziona un edificio per consultare il profilo e la risposta.'
+  $('#meta').innerHTML = [
+    ['users', c.profiles.length + (c.profiles.length === 1 ? ' cliente sintetico' : ' clienti sintetici')],
+    ['feed', pretty(c.scenario)],
+    ['ad', pretty(c.protocol)],
+    ['cpu', c.model],
+  ]
+    .map(([k, v]) => `<span>${icon(k)}${esc(v)}</span>`)
+    .join('')
+  $('#progress').innerHTML =
+    `<progress aria-label="Sessioni completate" value="${done}" max="${total}"></progress><b>${done} / ${total}</b> completati${failed ? ' · ' + failed + ' errori' : ''}`
+  people = current.jobs
+    .filter((j) => j.variant === variant && j.repetition === repetition)
+    .map((j) => ({ ...profile(j.customer), ...j }))
+  draw()
+  if (current.error) message(new Error(current.error))
+}
+async function init() {
+  const [settings, live] = await Promise.all([api('catalog'), api('current')])
+  catalog = settings
+  draft = fromPreset(catalog.default)
+  setRun(live || (await api('preview', draft)))
+}
+
+const busy = () => ['running', 'analyzing'].includes(current?.phase)
+function fromPreset(preset) {
+  const c = catalog.presets[preset]
+  const variants = Object.fromEntries(Object.entries(c.variants).map(([k, source]) => [k, { source }]))
+  return { ...c, variants, preset, report: !!c.analysis?.enabled }
+}
+const options = (values, current) =>
+  values
+    .map((v) => `<option value="${esc(v)}" ${v === current ? 'selected' : ''}>${esc(v)}</option>`)
+    .join('')
+const field = (label, key, values, value) =>
+  `<label>${label}<select name="${key}">${options(values, value)}</select></label>`
+function navigate(id) {
+  message()
+  $('#home').hidden = id !== 'simulation'
+  $('#page').hidden = id === 'simulation'
+  document
+    .querySelectorAll('nav button')
+    .forEach((b) =>
+      b.id === id ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'),
+    )
+  window.scrollTo(0, 0)
+}
+function configure(d) {
+  navigate('configure')
+  const analyst = d.analysis || {}
+  $('#page').innerHTML =
+    `<div class="heading"><h1>Configura esperimento</h1><button class="btn" id="cancel">Annulla</button></div>
+    <form id="form">
+      <div class="sheet">
+        <h2>Esperimento</h2>
+        ${field('Configurazione di partenza', 'preset', Object.keys(catalog.presets), d.preset)}
+        <label>Nome esperimento<input name="name" required pattern="[a-zA-Z0-9_\\-]+" title="Lettere, numeri, trattini e underscore" maxlength="80" value="${esc(d.name)}"></label>
+        <div class="pair">${field('Scenario', 'scenario', Object.keys(catalog.scenarios), d.scenario)}
+        ${field('Protocollo', 'protocol', Object.keys(catalog.protocols), d.protocol)}</div>
+        <h2>Materiale</h2>
+        ${Object.entries(d.variants)
+          .map(
+            ([k, v], i) => `<div class="stimulus">
+          <label>Variante ${esc(k)}<select name="source${i}">${options(Object.keys(catalog.materials), v.source)}<option value="" ${v.source ? '' : 'selected'}>Nuovo testo</option></select></label>
+          <textarea aria-label="Testo variante ${esc(k)}" rows="5" required ${v.source ? 'readonly' : ''}>${esc(v.source ? catalog.materials[v.source] : v.text)}</textarea></div>`,
+          )
+          .join('')}
+        <p class="muted">Usa solo testi privi di credenziali e dati sensibili. I contenuti vengono inviati al provider e salvati in locale.</p>
+      </div>
+      <div class="sheet">
+        <h2>Clienti sintetici</h2>
+        <div class="checks">${Object.keys(catalog.profiles)
+          .map((id) => {
+            const p = profile(id)
+            return `<label><input type="checkbox" name="profiles" value="${esc(id)}" ${d.profiles.includes(id) ? 'checked' : ''}><span>${esc(p.name)}<small>${esc(p.role)}</small></span></label>`
+          })
+          .join('')}</div>
+        <h2>Esecuzione</h2>
+        <div class="pair">${field('Provider', 'provider', Object.keys(catalog.models), d.provider)}
+        ${field('Modello', 'model', catalog.models[d.provider], d.model)}</div>
+        <label>Agenti contemporanei<input name="concurrency" type="number" min="1" required value="${d.concurrency}"></label>
+        <label class="row"><input type="checkbox" name="report" ${d.report ? 'checked' : ''}>Report dell’analista (+1 sessione)</label>
+        <p class="muted">Effort ${esc(d.effort)} · Ripetizioni per variante ${d.repetitions}</p>
+      </div>
+      <div class="submit"><button class="btn" value="preview">Applica al panel</button>
+      <button class="btn primary" value="run">${icon('play')}Verifica e avvia</button></div>
+    </form>`
+  const form = $('#form')
+  $('#cancel').onclick = home
+  form.elements.preset.onchange = (e) => configure(fromPreset(e.target.value))
+  form.elements.model.required = true
+  form.elements.provider.onchange = (e) => {
+    form.elements.model.innerHTML =
+      '<option value="">Scegli un modello</option>' + options(catalog.models[e.target.value], null)
+  }
+  form.querySelectorAll('.stimulus').forEach((el) => {
+    const area = el.querySelector('textarea')
+    el.querySelector('select').onchange = (e) => {
+      area.readOnly = !!e.target.value
+      area.value = catalog.materials[e.target.value] || ''
+    }
+  })
+  form.onsubmit = async (e) => {
+    e.preventDefault()
+    const fd = new FormData(form)
+    const variants = Object.fromEntries(
+      Object.keys(d.variants).map((k, i) => [
+        k,
+        { source: fd.get('source' + i), text: form.querySelectorAll('textarea')[i].value },
+      ]),
+    )
+    const input = {
+      ...Object.fromEntries(fd),
+      profiles: fd.getAll('profiles'),
+      concurrency: Number(fd.get('concurrency')),
+      report: fd.has('report'),
+      variants,
+      effort: d.effort,
+      repetitions: d.repetitions,
+      analysis: analyst,
+    }
+    try {
+      const plan = await api('preview', input)
+      draft = input
+      setRun(plan)
+      if (e.submitter?.value === 'run') review(plan)
+    } catch (err) {
+      message(err)
+      window.scrollTo(0, 0)
+    }
+  }
+}
+function home() {
+  navigate('simulation')
+  if (current) showPanel()
+}
+function setRun(data) {
+  current = data
+  variant = Object.keys(data.config.variants)[0]
+  repetition = 1
+  const keys = Object.keys(data.config.variants)
+  $('#filters').innerHTML =
+    (keys.length > 1 ? field('Variante', 'variant', keys, variant) : '') +
+    (data.config.repetitions > 1
+      ? field(
+          'Rip.',
+          'rep',
+          Array.from({ length: data.config.repetitions }, (_, i) => i + 1),
+          1,
+        )
+      : '')
+  $('#filters').onchange = (e) => {
+    if (e.target.name === 'variant') variant = e.target.value
+    else repetition = Number(e.target.value)
+    showPanel()
+  }
+  home()
+  if (busy()) setTimeout(poll, 700)
+}
+async function poll() {
+  try {
+    const next = await api('current')
+    if (!next) return message(new Error('Server riavviato. Ricarica la pagina e consulta lo storico.'))
+    const before = people.find((p) => p.id === selected)
+    const changed =
+      current.phase !== next.phase || next.jobs.some((j, i) => j.status !== current.jobs[i]?.status)
+    current = next
+    message()
+    if (changed) {
+      showPanel()
+      if ($('#analysis').hasAttribute('aria-current')) dashboard()
+      if ($('#history').hasAttribute('aria-current') && !busy()) showHistory()
+    }
+    const after = people.find((p) => p.id === selected)
+    if (dialog.open && after && before?.status !== after.status) detail(after)
+  } catch (err) {
+    message(err)
+  }
+  if (busy()) setTimeout(poll, 950)
+}
+function review(plan) {
+  const c = plan.config,
+    a = c.analysis
+  modal(
+    'Avvia simulazione',
+    `
+    <p><b>${esc(c.name)}</b> · ${esc(c.provider)} / ${esc(c.model)} · effort ${esc(c.effort)}</p>
+    <p><b>${plan.jobs.length} sessioni cliente</b> · fino a ${c.concurrency} in parallelo<br>
+    ${a.enabled ? `+ 1 sessione analista · ${esc(a.provider || c.provider)} / ${esc(a.model || c.model)}` : 'Analisi numerica offline'}</p>
+    ${block('Piano verificato offline', plan.jobs.map((j) => [j.customer, j.variant, j.repetition].join('_')).join('\n'))}
+    <p>Controlla la quota dell’abbonamento prima di procedere.</p>
+    <button class="btn primary" id="confirm">${icon('play')}Conferma avvio</button>`,
+  )
+  $('#confirm').onclick = async (e) => {
+    e.currentTarget.disabled = true
+    try {
+      setRun(await api('start', { ticket: plan.ticket }))
+    } catch (err) {
+      message(err)
+    }
+    dialog.close()
+  }
+}
+$('#simulation').onclick = home
+$('#configure').onclick = () => configure(draft)
+$('#launch').onclick = async () => {
+  if (current.phase !== 'pending') return configure(draft)
+  try {
+    review(await api('preview', draft))
+  } catch (err) {
+    message(err)
+  }
+}
+
+const scoreNames = {
+  comprehension: 'Comprensione',
+  message_interest: 'Interesse per il messaggio',
+  product_interest: 'Interesse per il prodotto',
+  relevance: 'Rilevanza',
+  trust: 'Fiducia',
+  propensity_to_explore: 'Propensione ad approfondire',
+}
+const actions = {
+  ignore: 'Ignora',
+  save: 'Salva',
+  click: 'Clicca',
+  search: 'Cerca',
+  contact: 'Contatta',
+  other: 'Altro',
+}
+function reaction(p, compact = false) {
+  const s = p.structured
+  if (p.status !== 'completed' || !s) return ''
+  let kind, label
+  if (s.next_action === 'ignore') {
+    kind = 'ignored'
+    label = 'Ignorato'
+  } else if (s.positive_signals?.length && !s.negative_signals?.length) {
+    kind = 'positive'
+    label = 'Positiva'
+  } else if (s.negative_signals?.length && !s.positive_signals?.length) {
+    kind = 'negative'
+    label = 'Negativa'
+  } else if (s.next_action || s.positive_signals?.length) {
+    kind = 'mixed'
+    label = 'Interlocutoria'
+  } else return ''
+  return `<span class="reaction ${kind} ${compact ? 'mini' : ''}" title="Reazione · ${label}">${label}</span>`
+}
+function summary(m) {
+  const a = m.attention
+  const scores = Object.entries(m.scores)
+  const values = Object.entries(m.next_action)
+  return `<div class="pair">
+    <article class="sheet"><h2>Valutazioni medie</h2>
+      ${scores
+        .map(
+          ([
+            k,
+            v,
+          ]) => `<div class="score"><span>${esc(scoreNames[k] || pretty(k))}<small>n = ${esc(v.n)}</small></span>
+        <progress max="5" value="${Number(v.mean) || 0}"></progress><b>${v.mean == null ? '—' : Number(v.mean).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + ' / 5'}</b></div>`,
+        )
+        .join('')}
+    </article>
+    <article class="sheet"><h2>Attenzione iniziale</h2>
+      <div class="stat">${a.rate == null ? '—' : (100 * a.rate).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + '%'}</div>
+      <p>${a.n ? `Attenzione registrata in ${esc(a.yes)} risposte su ${esc(a.n)}.` : 'Nessuna valutazione disponibile.'}</p>
+      <h2>Azioni successive</h2>
+      ${values.map(([k, n]) => `<div class="score"><span>${esc(actions[k] || k)}</span><progress max="${Number(m.completed)}" value="${Number(n)}"></progress><b>${esc(n)}</b></div>`).join('') || '<p>Nessuna azione registrata.</p>'}
+      <p class="muted">${esc(m.completed)} risposte completate · ${esc(m.failed)} errori</p>
+    </article></div>`
+}
+const disclaimer =
+  'Risultati sintetici. Le percentuali descrivono soltanto le simulazioni eseguite e non misurano il mercato.'
+function dashboard(filter = '') {
+  if (!current) return showHistory()
+  navigate('analysis')
+  const m = current.metrics,
+    c = current.config
+  const title = `<div class="heading"><div><h1>Analisi · ${esc(pretty(c.name))}</h1>
+    <p class="muted">${disclaimer}</p></div><button class="btn" id="browse">${icon('history')}Storico</button></div>`
+  if (!m) {
+    $('#page').innerHTML =
+      title +
+      `<div class="sheet"><h2>${esc(current.analysis || 'Nessuna simulazione avviata')}</h2>
+      <p>${esc(current.error || 'Le metriche saranno disponibili alla fine del panel. Puoi consultare le simulazioni precedenti nello storico.')}</p></div>`
+    $('#browse').onclick = showHistory
+    return
+  }
+  const metrics = filter ? m.by_variant[filter] : m
+  const keys = Object.keys(m.by_variant || {})
+  const jobs = current.jobs.filter((j) => !filter || j.variant === filter)
+  const signals = [
+    ['objections', 'Obiezioni'],
+    ['positive_signals', 'Segnali positivi'],
+    ['negative_signals', 'Segnali negativi'],
+    ['customer_feedback', 'Feedback'],
+  ]
+  const notes = signals
+    .map(([k, label]) => {
+      const lines = jobs.flatMap((j) =>
+        [j.structured?.[k]]
+          .flat()
+          .filter(Boolean)
+          .map((s) => `${j.customer} · ${j.variant} · ${j.repetition} — ${s}`),
+      )
+      return lines.length ? block(label, lines.join('\n\n')) : ''
+    })
+    .join('')
+  const reports = Object.entries(current.reports || {})
+  $('#page').innerHTML =
+    title +
+    `
+    <div class="row summaryline"><b>${c.profiles.length} clienti sintetici</b> · ${esc(c.model)} · ${esc(current.analysis)}
+      ${keys.length > 1 ? `<select id="group" aria-label="Variante"><option value="">Tutte le varianti</option>${options(keys, filter)}</select>` : ''}</div>
+    ${current.phase === 'incomplete' ? '<p class="error">Archivio parziale. Le metriche includono solo le risposte salvate.</p>' : ''}
+    ${summary(metrics)}
+    <div class="sheet section"><h2>Risposte individuali</h2>
+      <div>${jobs
+        .map(
+          (
+            j,
+            i,
+          ) => `<button class="answer" data-row="${i}"><strong>${dot(j.status)} ${esc(profile(j.customer).name)}<small>Variante ${esc(j.variant)} · Rip. ${esc(j.repetition)}</small></strong>
+        <span>${esc(j.error || j.structured?.first_reaction || states[j.status])}</span>${reaction(j)}</button>`,
+        )
+        .join('')}</div>
+    </div>
+    ${notes ? `<div class="sheet section"><h2>Segnali dai clienti</h2>${notes}</div>` : ''}
+    <div class="sheet section"><h2>Analisi qualitativa del panel completo</h2>
+      ${reports.map(([file, text], i) => block('Report originale · ' + file, text, i === 0)).join('') || '<p>Nessun report disponibile per questa esecuzione.</p>'}
+    </div>`
+  $('#browse').onclick = showHistory
+  if ($('#group')) $('#group').onchange = (e) => dashboard(e.target.value)
+  document.querySelectorAll('.answer').forEach(
+    (el, i) =>
+      (el.onclick = () => {
+        const job = jobs[i]
+        detail({ ...profile(job.customer), ...job })
+      }),
+  )
+}
+async function showHistory() {
+  navigate('history')
+  $('#page').innerHTML = '<div class="heading"><h1>Storico</h1></div>'
+  try {
+    const rows = await api('history')
+    if (!$('#history').hasAttribute('aria-current')) return
+    $('#page').insertAdjacentHTML(
+      'beforeend',
+      `<div class="sheet">
+      <p class="muted">${busy() ? 'Attendi la fine del panel per aprire un’altra simulazione.' : disclaimer}</p>
+      ${
+        rows.length
+          ? rows
+              .map(
+                (r) => `<button class="run" ${busy() ? 'disabled' : ''}>
+        <span>${esc(pretty(r.name))}<small>${esc(r.directory)}</small></span>
+        <span>${esc(r.model)}<small>${new Date(r.modified * 1000).toLocaleString('it-IT')}</small></span>
+        <span>${r.report ? 'Con report' : ''}</span>${icon('chart')}</button>`,
+              )
+              .join('')
+          : '<p>Ancora nessun risultato salvato.</p>'
+      }</div>`,
+    )
+    document.querySelectorAll('.run').forEach(
+      (el, i) =>
+        (el.onclick = async () => {
+          try {
+            const run = await api('history/' + encodeURIComponent(rows[i].directory))
+            setRun(run)
+            dashboard()
+          } catch (err) {
+            message(err)
+          }
+        }),
+    )
+  } catch (err) {
+    message(err)
+  }
+}
+$('#results').onclick = $('#analysis').onclick = () => dashboard()
+$('#history').onclick = showHistory
+$('#help').onclick = () =>
+  modal(
+    'Guida a Simula',
+    `<p>In <b>Configura</b> scegli un file YAML di partenza e i clienti. Applica il piano per vedere il panel senza consumare quota. Solo la conferma di avvio apre le sessioni.</p>
+  <p>Il punto vicino al nome indica lo stato tecnico. L’etichetta aggiuntiva riassume la reazione. Un cliente può prestare attenzione e poi ignorare il messaggio.</p>
+  <p>Per le azioni diverse da <b>ignore</b>, il colore segue i segnali positivi o negativi. Segnali misti o assenti con un’azione registrata indicano una reazione interlocutoria.</p>
+  <p>In <b>Storico</b> seleziona un’esecuzione per leggerne l’analisi. Torna a <b>Simulazione</b> per vederla sulla mappa.</p>
+  <p class="muted">${disclaimer}</p>`,
+  )
+init().catch(message)

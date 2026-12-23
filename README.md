@@ -16,6 +16,24 @@ $sim = ".\.venv\Scripts\customer-sim.exe"
 & $sim run experiments/demo/experiment.yaml --dry-run
 ```
 
+### Interfaccia web locale
+
+Dopo l'installazione, dalla radice del progetto basta un comando.
+
+```powershell
+.\.venv\Scripts\python.exe launch_ui.py
+```
+
+Con l'ambiente virtuale attivo puoi usare anche `python launch_ui.py`. Il browser si apre su [Simula](http://127.0.0.1:8765/). Il server ascolta solo su `127.0.0.1`. Usa `--port 8766` se la porta è occupata o `--no-browser` per aprire manualmente l'indirizzo stampato. Non servono dipendenze aggiuntive, build o chiavi API.
+
+1. **Simulazione** apre il panel dei sei profili industriali di `experiments/demo/experiment.yaml`. Seleziona un edificio o passa a **Elenco** per leggere il profilo attuale e il prompt composto dal framework.
+2. **Configura** carica uno YAML di partenza. Scegli i clienti, lo scenario, il protocollo, il materiale, il provider, il modello e la concorrenza. Puoi usare un testo nuovo per ciascuna variante. Varianti, ripetizioni, effort e impostazioni specifiche dell'analista derivano dallo YAML. **Applica al panel** controlla il piano offline. Nessun file sorgente viene modificato.
+3. **Avvia simulazione** mostra gli identificativi e il consumo previsto. Verifica la quota prima di scegliere **Conferma avvio**. Il server accetta una sola esecuzione alla volta. Il browser aggiorna gli stati via HTTP. Attendi la conclusione prima di interrompere il server con Ctrl+C. Chiudere la scheda lascia il lavoro attivo.
+4. **Analisi** mostra medie, basi di calcolo, azioni, risposte e report Markdown se disponibile. Le metriche vengono calcolate offline. Il report facoltativo consuma una sessione aggiuntiva solo se tutte le simulazioni riescono. Un errore del report lascia consultabili i risultati dei clienti.
+5. **Storico** apre le esecuzioni salvate, comprese le precedenti prive di `status.json`. Se mancano le metriche, le calcola in memoria. Per vedere sulla mappa i risultati selezionati torna a **Simulazione**.
+
+La configurazione web è temporanea fino al lancio. La UI copia i testi in `material_N.txt` nella cartella del risultato e il runner salva il prompt effettivo in ciascuna risposta. Mantieni i materiali privi di dati sensibili. Lo storico e i file del progetto sono locali, le sessioni reali inviano i contenuti al provider selezionato. Non esporre il server in rete.
+
 ### Provider e abbonamenti
 
 - Codex usa `codex` nel PATH, login ChatGPT e `gpt-6-luna` con effort `low` nelle demo. Per cambiare modello usa `--model gpt-6.2-sol` oppure modifica lo YAML. Verifica prima il catalogo con `codex debug models`.
@@ -64,6 +82,8 @@ Prima richiesta eseguita in una directory temporanea vuota
 
 Per le simulazioni [codex.py](customer_simulation/codex.py) aggiunge `-c model_instructions_file=<percorso assoluto in TOML>` e `--output-schema schema.json`. [claude.py](customer_simulation/claude.py) usa `-p --system-prompt-file`, `--json-schema`, `--output-format json`, strumenti vuoti e persistenza disattivata. Il campo `result` contiene il testo originale del JSON.
 
-**Limiti.** Directory temporanee separate, strumenti ridotti, nessun resume e prove con identificativi distinti riducono la contaminazione. Non dimostrano un isolamento assoluto del filesystem. Il solo read-only non blocca le letture. Restano le istruzioni di piattaforma e le eventuali regole amministrate. Per ora solo testo, senza UI. Nessun test con immagini, panel Claude completo o analista Claude.
+**Verifiche web.** In Chrome sono stati controllati l'avvio automatico, il dettaglio di Ada, la configurazione, il progresso, lo storico e un report esistente. Le prove reali con Codex `gpt-6-luna`, effort `low`, hanno completato una sessione singola via API locale e cinque dal browser, con concorrenza 2 e analista disattivato. Nel panel due profili su cinque hanno prestato attenzione e tutti hanno scelto `ignore`. Sono dati sintetici. Il confronto A/B con 20 lavori è stato verificato solo in anteprima. I test offline coprono anche errori, avvio duplicato, limiti HTTP, salvataggio dei materiali, report con provider simulato e lettura dello storico.
+
+**Limiti.** Directory temporanee separate, strumenti ridotti, nessun resume e prove con identificativi distinti riducono la contaminazione. Non dimostrano un isolamento assoluto del filesystem. Il solo read-only non blocca le letture. Restano le istruzioni di piattaforma e le eventuali regole amministrate. Per ora solo testo. Nessun test con immagini, panel Claude completo o analista Claude.
 
 Documentazione consultata per [modalità non interattiva](https://learn.chatgpt.com/docs/non-interactive-mode), [modelli Codex](https://learn.chatgpt.com/docs/models), [istruzioni e autenticazione Codex](https://learn.chatgpt.com/docs/config-file/config-reference), [CLI Claude](https://code.claude.com/docs/en/cli-reference), [modelli Claude](https://platform.claude.com/docs/en/models/overview) e [uso di claude -p con l'abbonamento](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan).

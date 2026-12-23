@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Simula · Clienti sintetici</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <strong class="brand"
+          ><svg viewBox="0 0 36 38" width="36" height="38" aria-hidden="true">
+            <path fill="#9479ff" d="M18 1 34 10 18 19 2 10Z" />
+            <path fill="#7050f5" d="M2 12.5 17 21v16L2 28.5z" />
+            <path fill="#4923cc" d="M19 21 34 12.5v16L19 37Z" /></svg
+          >Simula</strong
+        >
+        <nav>
+          <button id="simulation" aria-current="page"><i data-icon="cube"></i>Simulazione</button>
+          <button id="analysis"><i data-icon="chart"></i>Analisi</button>
+          <button id="history"><i data-icon="history"></i>Storico</button>
+        </nav>
+        <div class="server"><span class="dot completed"></span>Server locale</div>
+        <button id="help" aria-label="Guida"><i data-icon="help"></i></button>
+      </div>
+    </header>
+    <main class="wrap">
+      <p id="error" role="alert" hidden></p>
+      <section id="home">
+        <div class="heading">
+          <div>
+            <div class="row">
+              <h1 id="title">Simulazione</h1>
+              <span id="phase" class="badge"></span>
+            </div>
+            <div class="meta" id="meta"></div>
+          </div>
+          <div id="actions" class="row">
+            <button class="btn" id="results" hidden><i data-icon="chart"></i>Vedi analisi</button>
+            <button class="btn" id="configure" disabled><i data-icon="settings"></i>Configura</button>
+            <button class="btn primary" id="launch" disabled>
+              <i data-icon="play"></i>Avvia simulazione
+            </button>
+          </div>
+        </div>
+        <div id="panel">
+          <div id="scene">
+            <div class="toolbar">
+              <div class="switch">
+                <button id="map" aria-pressed="true"><i data-icon="map"></i>Mappa</button>
+                <button id="list" aria-pressed="false"><i data-icon="list"></i>Elenco</button>
+              </div>
+              <div id="filters" class="row"></div>
+              <button id="expand" class="btn" aria-label="Espandi vista"><i data-icon="expand"></i></button>
+            </div>
+            <div id="city"></div>
+          </div>
+          <div class="foot">
+            <div class="legend"></div>
+            <div class="row" id="progress" aria-live="polite"></div>
+          </div>
+        </div>
+        <div class="hint">
+          <i data-icon="pointer"></i>Seleziona un edificio per consultare il profilo e la risposta.
+        </div>
+      </section>
+      <section id="page" hidden></section>
+    </main>
+    <dialog id="dialog" aria-labelledby="modalTitle"></dialog>
+  </body>
+</html>

@@ -6,13 +6,13 @@ Per esempio, una fioraia può riconoscere il problema dei turni descritti in un 
 
 ## Che cosa stiamo costruendo
 
-Un panel riutilizzabile di clienti sintetici che incontra comunicazioni in situazioni concrete. Oggi il framework accetta testi e include un protocollo per un post sponsorizzato. Email, pagine di prodotto e telefonate richiedono scenari e protocolli adatti al canale. I dieci profili dimostrativi sono fittizi. I profili della startup andranno definiti con le informazioni raccolte sul campo.
+Un panel riutilizzabile di clienti sintetici che incontra comunicazioni in situazioni concrete. Oggi il framework accetta testi e include un protocollo per un post sponsorizzato. Email, pagine di prodotto e telefonate richiedono scenari e protocolli adatti al canale. I sei profili dimostrativi del settore industriale italiano sono fittizi. I profili della startup andranno definiti con le informazioni raccolte sul campo.
 
 Il team deve poter cambiare questi quattro elementi separatamente.
 
 | Elemento | Domanda | Esempio |
 | --- | --- | --- |
-| Profilo | Chi riceve il messaggio? | [Ada gestisce una fioreria](profiles/ada.md) |
+| Profilo | Chi riceve il messaggio? | [Marco dirige un'azienda di automazione industriale](profiles/marco_rinaldi.md) |
 | Scenario | In quale situazione lo incontra? | [Scorre il feed tra due impegni](scenarios/social_feed.md) |
 | Materiale | Che cosa vede esattamente? | [Il testo originale dell'annuncio](experiments/demo/variant_a.md) |
 | Protocollo | Che esperienza simula e cosa registriamo? | [Regole di osservazione](protocols/advertising.md) e [schema della risposta](protocols/advertising.json) |

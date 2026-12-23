@@ -1,0 +1,19 @@
+name: panel_industriale
+provider: codex
+model: gpt-6-luna
+effort: low
+profiles:
+  - marco_rinaldi
+  - francesca_moretti
+  - andrea_bellini
+  - roberto_fumagalli
+  - matteo_galli
+  - elena_conti
+scenario: social_feed
+protocol: advertising
+variants:
+  A: variant_a.md
+concurrency: 2
+repetitions: 1
+analysis:
+  enabled: false

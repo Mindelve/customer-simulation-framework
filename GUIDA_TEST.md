@@ -4,11 +4,21 @@ Scegli una domanda prima di scrivere il materiale. Tienila nei tuoi appunti, fuo
 
 | Domanda | Test | Sessioni AI nelle demo |
 | --- | --- | ---: |
-| Ada capisce cosa offre il post? | [Singolo](#1-test-singolo) | 1 |
-| Quali profili si fermano davanti allo stesso post? | [Esperimento sul panel](#2-esperimento-sul-panel) | 5 |
-| Cambia la reazione se apro con il beneficio invece che con il problema? | [A/B](#3-test-ab) | 20 con i 10 profili iniziali |
+| Marco Rinaldi capisce cosa offre il post? | [Singolo](#1-test-singolo) | 1 |
+| Quali profili si fermano davanti allo stesso post? | [Esperimento sul panel](#2-esperimento-sul-panel) | 6 |
+| Cambia la reazione se apro con il beneficio invece che con il problema? | [A/B](#3-test-ab) | 12 |
 
 ## Preparazione
+
+### Dal browser
+
+Avvia `.\.venv\Scripts\python.exe launch_ui.py` dalla radice del progetto dopo l'[installazione](README.md#avvio-in-powershell). In **Configura** scegli `demo/single.yaml`, `demo/experiment.yaml` o `demo/ab.yaml`. Con **Applica al panel** puoi esaminare i profili e il materiale offline. **Avvia simulazione** mostra il piano verificato e il conteggio delle sessioni prima della conferma. Per una prova reale controlla login e quota. Le istruzioni nelle sezioni successive valgono anche per la scelta del test e l'interpretazione dei risultati.
+
+Nella mappa il punto accanto al nome indica lo stato tecnico. Per il protocollo pubblicitario, `ignore` produce l'etichetta grigia **Ignorato**, anche quando il cliente si è fermato. Per le altre azioni, la UI mostra verde con soli segnali positivi, rosso con soli segnali negativi e giallo per segnali misti o assenti. Queste etichette sono una sintesi visiva. I segnali originali restano leggibili nel dettaglio.
+
+Per A/B scegli la variante sulla mappa. Il contatore mostra le sessioni dell'intero esperimento. In **Analisi** puoi filtrare le metriche per variante e aprire le risposte individuali. Il report qualitativo riguarda sempre l'intero panel. Per confrontare esecuzioni diverse usa **Storico**.
+
+### Da PowerShell
 
 Apri PowerShell nella radice del progetto. Se manca `.venv`, segui prima l'[installazione nel README](README.md#avvio-in-powershell). A ogni nuova apertura di PowerShell imposta il percorso del programma.
 
@@ -31,10 +41,10 @@ Copy-Item -LiteralPath experiments/demo -Destination experiments/turni_dicembre 
 ```
 
 1. Nella copia, sostituisci il contenuto di `variant_a.md` con il testo esatto che vedrebbe il cliente. Per un A/B prepara anche `variant_b.md`. Usa file UTF-8 `.md` o `.txt` nella cartella dell'esperimento. Evita credenziali e dati sensibili.
-2. Scegli **uno** dei tre YAML nella copia. Cambia `name`, per esempio in `turni_dicembre_ab`, e modifica i campi indicati nella sezione corrispondente. I frammenti YAML qui sotto mostrano solo le righe rilevanti. Mantieni le altre impostazioni del file.
+2. Scegli lo YAML per il tipo di test nella copia. Cambia `name`, per esempio in `turni_dicembre_ab`, e modifica i campi indicati nella sezione corrispondente. I frammenti YAML qui sotto mostrano solo le righe rilevanti. Mantieni le altre impostazioni del file.
 3. Usa in entrambi i comandi il percorso della copia, per esempio `experiments/turni_dicembre/ab.yaml` al posto di `experiments/demo/ab.yaml`.
 
-Per aggiungere un cliente, crea un file Markdown libero in [profiles/](profiles/) sul modello di [ada.md](profiles/ada.md). Descrivi situazione, priorità e abitudini, lasciando aperta la reazione. Il nome del file senza estensione è l'ID. Per gli ID usa lettere ASCII, cifre, trattini o underscore.
+Per aggiungere un cliente, crea un file Markdown libero in [profiles/](profiles/) sul modello di [marco_rinaldi.md](profiles/marco_rinaldi.md). Descrivi situazione, priorità e abitudini, lasciando aperta la reazione. Il nome del file senza estensione è l'ID. Per gli ID usa lettere ASCII, cifre, trattini o underscore.
 
 Le demo simulano [un passaggio nel feed](scenarios/social_feed.md) con il [protocollo pubblicitario](protocols/advertising.md). Se cambi canale, adatta anche `scenario` e `protocol` nello YAML. Il primo identifica un file in `scenarios/`, il secondo una coppia `.md` e `.json` con lo stesso nome in `protocols/`.
 
@@ -43,13 +53,13 @@ Le demo simulano [un passaggio nel feed](scenarios/social_feed.md) con il [proto
 Usalo per controllare che il cliente incontri il materiale giusto e risponda in modo coerente con la sua situazione. In [single.yaml](experiments/demo/single.yaml) scegli un ID e una variante.
 
 ```yaml
-profiles: [ada]
+profiles: [marco_rinaldi]
 variants:
   A: variant_a.md
 concurrency: 1
 ```
 
-**Controllo offline.** Nella demo deve comparire solo `ada_A_1`.
+**Controllo offline.** Nella demo deve comparire solo `marco_rinaldi_A_1`.
 
 ```powershell
 & $sim run experiments/demo/single.yaml --dry-run
@@ -61,41 +71,58 @@ concurrency: 1
 & $sim run experiments/demo/single.yaml
 ```
 
-Apri `responses/ada_A_1.json` nella cartella indicata dal programma. Verifica `instructions` e `prompt`, poi leggi `structured.first_reaction` e `structured.next_action`. Se Ada scorre oltre, il test può essere riuscito. Controlla che lo stato sia `completed`.
+Apri `responses/marco_rinaldi_A_1.json` nella cartella indicata dal programma. Verifica `instructions` e `prompt`, poi leggi `structured.first_reaction` e `structured.next_action`. Se Marco scorre oltre, il test può essere riuscito. Controlla che lo stato sia `completed`.
 
 ## 2. Esperimento sul panel
 
 Usalo per esporre più clienti allo stesso materiale. In [experiment.yaml](experiments/demo/experiment.yaml) elenca i profili da confrontare. Una lista esplicita mantiene lo stesso panel anche quando si aggiungono nuovi file.
 
 ```yaml
-profiles: [ada, bruno, carla, dario, elena]
+profiles: [marco_rinaldi, francesca_moretti, andrea_bellini, roberto_fumagalli, matteo_galli, elena_conti]
 variants:
   A: variant_a.md
 concurrency: 2
 ```
 
-**Controllo offline.** Aspettati cinque ID diversi, tutti con suffisso `_A_1`.
+**Controllo offline.** Aspettati sei ID diversi, tutti con suffisso `_A_1`.
 
 ```powershell
 & $sim run experiments/demo/experiment.yaml --dry-run
 ```
 
-**Lancio reale della demo · 5 sessioni, al massimo 2 insieme**
+**Lancio reale della demo · 6 sessioni, al massimo 2 insieme**
 
 ```powershell
 & $sim run experiments/demo/experiment.yaml
 ```
 
-Verifica che ci siano cinque risposte completate. Dopo l'[analisi](#leggere-i-risultati), confronta chi si è fermato con chi avrebbe compiuto un'azione. Un cliente può capire il messaggio e decidere comunque di ignorarlo.
+Verifica che ci siano sei risposte completate. Dopo l'[analisi](#leggere-i-risultati), confronta chi si è fermato con chi avrebbe compiuto un'azione. Un cliente può capire il messaggio e decidere comunque di ignorarlo.
+
+### Panel industriale
+
+La demo riunisce sei profili fittizi del settore industriale italiano. Lo stesso panel è disponibile in [panel_industriale.yaml](experiments/demo/panel_industriale.yaml).
+
+- [Marco Rinaldi](profiles/marco_rinaldi.md)
+- [Francesca Moretti](profiles/francesca_moretti.md)
+- [Andrea Bellini](profiles/andrea_bellini.md)
+- [Roberto Fumagalli](profiles/roberto_fumagalli.md)
+- [Matteo Galli](profiles/matteo_galli.md)
+- [Elena Conti](profiles/elena_conti.md)
+
+In **Configura** seleziona `demo/panel_industriale.yaml` e scegli **Applica al panel** per aprire i sei profili. Il preset usa il post della demo come materiale iniziale. Puoi sostituirlo in **Configura** con il testo da simulare. Il piano prevede sei sessioni cliente con una variante e una ripetizione.
+
+```powershell
+& $sim run experiments/demo/panel_industriale.yaml --dry-run
+```
 
 ## 3. Test A/B
 
 Usalo per confrontare due versioni sullo stesso panel. Nella demo [A](experiments/demo/variant_a.md) apre con il problema di ricopiare i turni, [B](experiments/demo/variant_b.md) con il beneficio di un link senza installazione. Per isolare l'effetto di un titolo, cambia solo il titolo e mantieni identico il resto.
 
-In [ab.yaml](experiments/demo/ab.yaml) assegna un file a ciascuna variante. `all` include ogni profilo presente al momento del lancio. Per una prova ridotta usa `profiles: [ada, carla]`, per un totale di quattro sessioni.
+In [ab.yaml](experiments/demo/ab.yaml) assegna un file a ciascuna variante. La demo seleziona i sei profili industriali. Per una prova ridotta usa `profiles: [marco_rinaldi, elena_conti]`, per un totale di quattro sessioni. Per includere ogni profilo presente al momento del lancio usa `profiles: all`.
 
 ```yaml
-profiles: all
+profiles: [marco_rinaldi, francesca_moretti, andrea_bellini, roberto_fumagalli, matteo_galli, elena_conti]
 variants:
   A: variant_a.md
   B: variant_b.md
@@ -103,13 +130,13 @@ concurrency: 2
 repetitions: 1
 ```
 
-**Controllo offline.** Con dieci profili attenditi venti lavori. Per ogni ID cerca entrambe le versioni, ad esempio `ada_A_1` e `ada_B_1`. Ogni versione apre una sessione indipendente. Con due ripetizioni il totale sale a quaranta.
+**Controllo offline.** Con sei profili attenditi dodici lavori. Per ogni ID cerca entrambe le versioni, ad esempio `marco_rinaldi_A_1` e `marco_rinaldi_B_1`. Ogni versione apre una sessione indipendente. Con due ripetizioni il totale sale a ventiquattro.
 
 ```powershell
 & $sim run experiments/demo/ab.yaml --dry-run
 ```
 
-**Lancio reale della demo · 20 sessioni con il panel iniziale**
+**Lancio reale della demo · 12 sessioni**
 
 ```powershell
 & $sim run experiments/demo/ab.yaml

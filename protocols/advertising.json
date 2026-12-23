@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "first_reaction": {"type": "string"},
+    "attention": {"type": "boolean"},
+    "comprehension": {"$ref": "#/$defs/score"},
+    "message_interest": {"$ref": "#/$defs/score"},
+    "product_interest": {"$ref": "#/$defs/score"},
+    "relevance": {"$ref": "#/$defs/score"},
+    "trust": {"$ref": "#/$defs/score"},
+    "propensity_to_explore": {"$ref": "#/$defs/score"},
+    "next_action": {"type": "string", "enum": ["ignore", "save", "click", "search", "contact", "other"]},
+    "objections": {"$ref": "#/$defs/signals"},
+    "positive_signals": {"$ref": "#/$defs/signals"},
+    "negative_signals": {"$ref": "#/$defs/signals"},
+    "customer_feedback": {"type": ["string", "null"]}
+  },
+  "required": ["first_reaction", "attention", "comprehension", "message_interest",
+    "product_interest", "relevance", "trust", "propensity_to_explore", "next_action",
+    "objections", "positive_signals", "negative_signals", "customer_feedback"],
+  "$defs": {
+    "score": {"type": ["integer", "null"], "minimum": 1, "maximum": 5},
+    "signals": {"type": "array", "items": {"type": "string"}}
+  }
+}

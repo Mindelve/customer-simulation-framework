@@ -1,0 +1,13 @@
+name: advertising_demo
+provider: codex
+model: gpt-6-luna
+effort: low
+profiles: [ada, bruno, carla, dario, elena]
+scenario: social_feed
+protocol: advertising
+variants:
+  A: variant_a.md
+concurrency: 2
+repetitions: 1
+analysis:
+  enabled: false

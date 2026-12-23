@@ -1,0 +1,14 @@
+name: advertising_ab
+provider: codex
+model: gpt-6-luna
+effort: low
+profiles: all
+scenario: social_feed
+protocol: advertising
+variants:
+  A: variant_a.md
+  B: variant_b.md
+concurrency: 2
+repetitions: 1
+analysis:
+  enabled: false

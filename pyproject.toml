@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "customer-simulation"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["PyYAML>=6", "jsonschema>=4.18"]
+
+[project.scripts]
+customer-sim = "customer_simulation.cli:main"
+
+[tool.setuptools]
+packages = ["customer_simulation"]

@@ -4,6 +4,8 @@ import json
 import logging
 from pathlib import Path
 import re
+from tempfile import NamedTemporaryFile
+from threading import Lock
 import webbrowser
 import yaml
 import jsonschema
@@ -16,9 +18,11 @@ from .simulation import Simulation, archive, history, local_file
 
 logger = logging.getLogger(__name__)
 UI = Path(__file__).resolve().parent
+source_lock = Lock()
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/profiles.js": ("profiles.js", "text/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/Montserrat-variable.ttf": ("Montserrat-variable.ttf", "font/ttf"),
     "/buildings.png": ("buildings.png", "image/png"),
@@ -55,31 +59,44 @@ def catalog():
         raise ValueError("Nessuna configurazione valida in experiments/")
     default = "demo/experiment.yaml" if "demo/experiment.yaml" in presets else next(iter(presets))
     return dict(profiles=profiles, scenarios=scenarios, protocols=protocols,
+                customerPrefix=read(ROOT / "prompts/customer_base.md") + "\n",
                 presets=presets, default=default, materials=materials,
                 models={"codex": codex.MODELS, "claude": claude.MODELS})
 
 
 def save_source(data, catalog):
     kind, name, text, previous = data["kind"], data["name"], data["text"], data["previous"]
-    if kind not in ("scenarios", "materials"):
+    if kind not in ("scenarios", "materials", "profiles"):
         raise ValueError("Tipo di contenuto non modificabile")
     if not isinstance(text, str) or not text.strip():
         raise ValueError("Scrivi un testo prima di salvare")
-    path = ROOT / "scenarios" / f"{name}.md" if kind == "scenarios" else ROOT / "experiments" / name
+    if kind != "materials" and (not isinstance(name, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", name)):
+        raise ValueError("Usa solo lettere, numeri, trattini e underscore nell’identificativo")
+    path = ROOT / "experiments" / name if kind == "materials" else ROOT / kind / f"{name}.md"
     if previous is None:
-        pattern = r"[a-zA-Z0-9_-]+" if kind == "scenarios" else r"([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.md"
-        if not re.fullmatch(pattern, name) or not path.parent.is_dir() or path.parent.resolve() != path.parent:
+        if kind == "profiles":
+            if len(name) > 80 or re.fullmatch(r"con|prn|aux|nul|com[0-9]|lpt[0-9]", name, re.I):
+                raise ValueError("Scegli un altro identificativo per il profilo")
+            if any(key.casefold() == name.casefold() for key in catalog[kind]):
+                raise ValueError("Identificativo già in uso. Scegline un altro.")
+        if kind == "materials" and not re.fullmatch(r"([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.md", name):
             raise ValueError("Usa solo lettere, numeri, trattini e underscore nel nome del file")
-        if path.exists():
+        if not path.parent.is_dir() or path.parent.resolve() != path.parent:
+            raise ValueError("Cartella di destinazione non valida")
+        if path.exists() or path.is_symlink():
             raise ValueError("Esiste già un file con questo nome. Scegline un altro.")
     elif catalog[kind].get(name) != previous:
         raise ValueError("Il file è cambiato dopo l'apertura. Copia il tuo testo e ricarica la pagina.")
     content = text.encode("utf-8")
-    tmp = path.with_suffix(".tmp")
+    tmp = None
     try:
-        tmp.write_bytes(content)
+        with NamedTemporaryFile(dir=path.parent, delete=False, suffix=".tmp") as f:
+            tmp = Path(f.name)
+            f.write(content)
         tmp.replace(path)
     except OSError as exc:
+        if tmp:
+            tmp.unlink(missing_ok=True)
         raise ValueError("File non salvato. Controlla i permessi e lo spazio su disco.") from exc
 
 
@@ -143,11 +160,15 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Dimensione della richiesta non valida")
             data = json.loads(self.rfile.read(length))
             simulation = self.server.simulation
-            if self.path == "/api/preview":
-                return self.respond(simulation.preview(data, catalog()))
-            if self.path == "/api/save":
-                save_source(data, catalog())
-                return self.respond({"name": data["name"]})
+            if self.path in ("/api/preview", "/api/save"):
+                # Check the previous text and build all variants against a consistent catalog.
+                with source_lock:
+                    if self.path == "/api/preview":
+                        result = simulation.preview(data, catalog())
+                    else:
+                        save_source(data, catalog())
+                        result = {"name": data["name"]}
+                return self.respond(result)
             if self.path == "/api/start":
                 return self.respond(simulation.start(data["ticket"]), 202)
             self.send_error(404)

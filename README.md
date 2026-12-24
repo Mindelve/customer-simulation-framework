@@ -28,13 +28,21 @@ Con l'ambiente virtuale attivo puoi usare anche `python launch_ui.py`. Il browse
 
 Il terminale che avvia Simula mostra con orario l'avvio delle sessioni, il loro esito, l'analisi e i dettagli tecnici degli errori. I dettagli includono il codice di uscita o il timeout quando disponibili. Materiali, risposte e output integrale delle CLI restano fuori dai log.
 
-1. **Simulazione** apre il panel dei sei profili industriali di `experiments/demo/experiment.yaml`. Seleziona un edificio o passa a **Elenco** per leggere il profilo attuale e il prompt composto dal framework.
+1. **Simulazione** apre il panel dei sei profili industriali di `experiments/demo/experiment.yaml`. Seleziona un edificio o passa a **Elenco** per leggere il profilo e il prompt composto dal framework.
 2. **Configura** carica uno YAML di partenza. Scegli i clienti, lo scenario, il protocollo, il materiale, il provider, il modello e la concorrenza. Puoi modificare i testi di scenario e materiale o creare nuovi file `.md`. **Salva modifiche** aggiorna il file per tutti gli esperimenti che lo usano, anche da CLI. I nuovi scenari vanno in `scenarios/`, i nuovi materiali nella cartella dello YAML di partenza. Un nuovo materiale può essere usato anche senza salvarlo. Varianti, ripetizioni, effort e impostazioni specifiche dell'analista derivano dallo YAML. **Applica al panel** controlla il piano offline. Le altre scelte del modulo non modificano lo YAML.
 3. **Avvia simulazione** mostra gli identificativi e il consumo previsto. Verifica la quota prima di scegliere **Conferma avvio**. Il server accetta una sola esecuzione alla volta. Il browser aggiorna gli stati via HTTP. Attendi la conclusione prima di interrompere il server con Ctrl+C. Chiudere la scheda lascia il lavoro attivo.
-4. **Analisi** mostra medie, basi di calcolo, azioni, risposte e report Markdown se disponibile. Le metriche vengono calcolate offline. Il report facoltativo consuma una sessione aggiuntiva solo se tutte le simulazioni riescono. Un errore del report lascia consultabili i risultati dei clienti.
+4. **Analisi** riporta in alto lo scenario e il materiale di ogni variante, letti dal prompt salvato con le risposte. Mostra poi medie, basi di calcolo, azioni, risposte e report Markdown se disponibile, con **Copia report** per copiarne il testo negli appunti. Le metriche vengono calcolate offline. Il report facoltativo consuma una sessione aggiuntiva solo se tutte le simulazioni riescono. Un errore del report lascia consultabili i risultati dei clienti.
 5. **Storico** apre le esecuzioni salvate, comprese le precedenti prive di `status.json`. Se mancano le metriche, le calcola in memoria. Per vedere sulla mappa i risultati selezionati torna a **Simulazione**.
 
-Le scelte del modulo sono temporanee fino al lancio, mentre scenari e materiali salvati restano nei file del progetto. La UI copia i testi in `material_N.txt` nella cartella del risultato e il runner salva il prompt effettivo in ciascuna risposta. Mantieni i materiali privi di dati sensibili. Lo storico e i file del progetto sono locali, le sessioni reali inviano i contenuti al provider selezionato. Non esporre il server in rete.
+Le scelte del modulo sono temporanee fino al lancio, mentre profili, scenari e materiali salvati restano nei file del progetto. La UI copia i testi in `material_N.txt` nella cartella del risultato e il runner salva le istruzioni e il prompt effettivi in ciascuna risposta. Mantieni i contenuti privi di dati sensibili. Lo storico e i file del progetto sono locali, le sessioni reali inviano i contenuti al provider selezionato. Non esporre il server in rete.
+
+### Libreria dei profili
+
+In **Profili** cerca per nome, ruolo o ID. Seleziona un nome per leggere il profilo oppure scegli **Modifica** o **Duplica**. **Nuovo profilo** apre un editor Markdown libero con una traccia facoltativa. Il nome e il ruolo facoltativo formano il titolo del file `profiles/<id>.md`. Puoi cambiare l’ID suggerito fino al primo salvataggio. Se Simula era già aperto durante l’aggiornamento, riavvia il server e ricarica la pagina.
+
+Puoi aprire **Gestisci profili** da **Configura** e tornare alla bozza con **Torna alla configurazione**. I nuovi clienti restano da selezionare nel modulo aperto. Quando carichi una configurazione con `profiles: all`, il panel include tutti i profili disponibili. Modificare un profilo aggiorna le simulazioni future che lo utilizzano.
+
+Nel dettaglio delle risposte, Simula ricava il profilo usato dalle istruzioni salvate e mostra anche la versione in libreria se diversa. Se le istruzioni comuni sono cambiate e non è possibile separare il profilo con certezza, consulta **Istruzioni originali**.
 
 ### Provider e abbonamenti
 

@@ -6,6 +6,7 @@
     <title>Simula · Clienti sintetici</title>
     <link rel="stylesheet" href="/styles.css" />
     <script defer src="/app.js"></script>
+    <script defer src="/profiles.js"></script>
   </head>
   <body>
     <header>
@@ -19,6 +20,7 @@
         >
         <nav aria-label="Navigazione principale">
           <button id="simulation" aria-current="page"><i data-icon="cube"></i>Simulazione</button>
+          <button id="profiles" disabled><i data-icon="users"></i>Profili</button>
           <button id="analysis"><i data-icon="chart"></i>Analisi</button>
           <button id="history"><i data-icon="history"></i>Storico</button>
         </nav>
@@ -67,6 +69,7 @@
         </div>
       </section>
       <section id="page" hidden></section>
+      <section id="library" hidden></section>
     </main>
     <dialog id="dialog" aria-labelledby="modalTitle"></dialog>
   </body>

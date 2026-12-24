@@ -1,6 +1,7 @@
 import json
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from shutil import copytree
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
@@ -28,6 +29,10 @@ class UiTests(unittest.TestCase):
         job = preview["jobs"][0]
         self.assertEqual(runner.job_id(job), "marco_rinaldi_A_1")
         self.assertEqual(job["prompt"], runner.plan(runner.ROOT / "experiments/demo/single.yaml")[2][0]["prompt"])
+        # The dashboard reads scenario and material back from this exact layout.
+        self.assertEqual(job["prompt"], f"Scenario\n{self.catalog['scenarios'][self.data['scenario']]}"
+                         f"\nProtocollo\n{self.catalog['protocols'][self.data['protocol']]}"
+                         f"\nMateriale\n{self.catalog['materials']['demo/variant_a.md']}")
         self.assertIn(self.catalog["profiles"]["marco_rinaldi"], job["instructions"])
         self.data["variants"]["A"] = {"text": "Testo <b>originale</b>"}
         new = self.ui.preview(self.data, self.catalog)["jobs"][0]
@@ -49,7 +54,8 @@ class UiTests(unittest.TestCase):
             root = Path(work).resolve()
             (root / "scenarios").mkdir()
             (root / "experiments/demo").mkdir(parents=True)
-            files = {"scenarios": {}, "materials": {}}
+            files = {"scenarios": {}, "materials": {}, "profiles": {}}
+            (root / "profiles").mkdir()
             save("scenarios", "email", "Apri la posta.\nÈ tardi.")
             save("materials", "demo/nuovo.md", "Testo")
             scenario = root / "scenarios/email.md"
@@ -60,11 +66,49 @@ class UiTests(unittest.TestCase):
                          ("scenarios", "../fuori", "x"), ("materials", "../fuori.md", "x"),
                          ("materials", "../scenarios/email.md", "x", "Aggiornato"),
                          ("materials", "demo/single.yaml", "x"), ("materials", "assente/a.md", "x"),
-                         ("profiles", "marco", "x"), ("scenarios", "vuoto", " ")):
+                         ("protocols", "marco", "x"), ("scenarios", "vuoto", " "),
+                         ("profiles", "vuoto", " "), ("profiles", "con", "x"),
+                         ("profiles", "../fuori", "x"), ("profiles", "anna.md", "x"),
+                         ("profiles", "assente", "x", "vecchio"), ("profiles", "a" * 81, "x")):
                 with self.subTest(args=args), self.assertRaises(ValueError):
                     save(*args)
             self.assertEqual(scenario.read_text(encoding="utf-8"), "Aggiornato")
             self.assertEqual({p.name for p in root.rglob("*") if p.is_file()}, {"email.md", "nuovo.md"})
+
+    def test_profile_library_and_independent_previews(self):
+        source = runner.ROOT
+        with TemporaryDirectory() as work, patch("ui.server.ROOT", Path(work).resolve()), \
+                patch.object(runner, "ROOT", Path(work).resolve()):
+            root = runner.ROOT
+            for folder in ("profiles", "experiments", "protocols", "prompts", "scenarios"):
+                copytree(source / folder, root / folder)
+            preset = root / "experiments/demo/all.yaml"
+            preset.write_text((root / "experiments/demo/single.yaml").read_text(encoding="utf-8")
+                              .replace("[marco_rinaldi]", "all"), encoding="utf-8")
+            text = "# Lia, fioraia\n\n### Abitudini\nLegge tra un ordine e l’altro.\n"
+            data = dict(kind="profiles", name="lia", text=text, previous=None)
+            save_source(data, catalog())
+            created = catalog()
+            self.assertEqual(created["profiles"]["lia"], text)
+            self.assertNotIn("lia", created["presets"]["demo/experiment.yaml"]["profiles"])
+            self.assertIn("lia", created["presets"]["demo/all.yaml"]["profiles"])
+            for changes in ({}, {"name": "LIA"}, {"previous": "vecchio"}):
+                with self.subTest(changes=changes), self.assertRaises(ValueError):
+                    save_source(data | changes, created)
+            panel = self.data | {"profiles": ["lia", "marco_rinaldi"]}
+            before = self.ui.preview(panel, created)["jobs"]
+            save_source(data | {"name": "copia_lia"}, created)
+            updated = text.replace("Lia,", "Elisa,")
+            save_source(data | {"text": updated, "previous": text}, catalog())
+            latest = catalog()
+            self.assertEqual(latest["profiles"]["copia_lia"], text)
+            self.assertEqual(latest["profiles"]["lia"], updated)
+            after = self.ui.preview(panel, latest)["jobs"]
+            self.assertEqual(before[0]["instructions"], created["customerPrefix"] + text)
+            self.assertEqual(after[0]["instructions"], latest["customerPrefix"] + updated)
+            self.assertEqual(before[1], after[1])
+            self.assertEqual([runner.job_id(j) for j in after], ["lia_A_1", "marco_rinaldi_A_1"])
+            self.assertFalse((root / "results").exists())
 
     def wait_done(self):
         deadline = time.monotonic() + 5

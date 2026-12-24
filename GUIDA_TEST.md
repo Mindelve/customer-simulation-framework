@@ -14,6 +14,10 @@ Scegli una domanda prima di scrivere il materiale. Tienila nei tuoi appunti, fuo
 
 Avvia `.\.venv\Scripts\python.exe launch_ui.py` dalla radice del progetto dopo l'[installazione](README.md#avvio-in-powershell). In **Configura** scegli `demo/single.yaml`, `demo/experiment.yaml` o `demo/ab.yaml`. Con **Applica al panel** puoi esaminare i profili e il materiale offline. **Avvia simulazione** mostra il piano verificato e il conteggio delle sessioni prima della conferma. Per una prova reale controlla login e quota. Le istruzioni nelle sezioni successive valgono anche per la scelta del test e l'interpretazione dei risultati.
 
+Per aggiungere un cliente, apri **Profili → Nuovo profilo** oppure **Gestisci profili** nella configurazione. Compila il nome, l’eventuale ruolo e la descrizione in Markdown. **Inserisci traccia** propone sezioni per dati anagrafici e professionali, personalità, abitudini e motivazioni. Puoi cambiare o eliminare tutti i titoli. Descrivi come la persona decide e cosa fa di solito, lasciando aperta la reazione al materiale. Evita credenziali, dati sensibili e ipotesi del team.
+
+Controlla l’ID prima di salvare. Per creare un cliente simile scegli **Duplica**, aggiorna anche i riferimenti nella descrizione e salva con un ID diverso. Con **Torna alla configurazione** ritrovi la bozza. Spunta i nuovi clienti che vuoi includere e verifica il numero di sessioni con **Applica al panel**. Lo YAML resta invariato.
+
 Simula avvia la CLI del provider alla conferma. Su Windows può trovare Codex e Claude Code anche nella cartella standard delle estensioni di VS Code. Per configurazioni personalizzate vedi [Provider e abbonamenti](README.md#provider-e-abbonamenti).
 
 Nella mappa il punto accanto al nome indica lo stato tecnico. Per il protocollo pubblicitario, `ignore` produce l'etichetta grigia **Ignorato**, anche quando il cliente si è fermato. Per le altre azioni, la UI mostra verde con soli segnali positivi, rosso con soli segnali negativi e giallo per segnali misti o assenti. Queste etichette sono una sintesi visiva. I segnali originali restano leggibili nel dettaglio.

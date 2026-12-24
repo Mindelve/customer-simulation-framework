@@ -1,5 +1,9 @@
 const $ = (s) => document.querySelector(s)
 const paths = {
+  plus: 'M12 5v14M5 12h14',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+  edit: 'M4 16 17 3l4 4L8 20l-5 1zM14 6l4 4',
+  duplicate: 'M9 9h12v12H9zM15 6V3H3v12h3',
   cube: 'M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5M12 12v10',
   chart: 'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
   history: 'M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v6l3 2',
@@ -33,9 +37,11 @@ $('.legend').innerHTML = Object.entries(states)
   .join('')
 const dialog = $('#dialog')
 function modal(title, html, drawer = false) {
+  dialog.oncancel = null
   dialog.className = drawer ? 'drawer' : ''
   dialog.innerHTML = `<div class="heading"><h2 id="modalTitle">${esc(title)}</h2><button aria-label="Chiudi" id="close">${icon('close')}</button></div>${html}`
-  $('#close').onclick = () => dialog.close()
+  $('#close').onclick = () => dialog.requestClose()
+  dialog.scrollTop = 0
   if (!dialog.open) dialog.showModal()
 }
 dialog.onclick = (e) => {
@@ -44,7 +50,7 @@ dialog.onclick = (e) => {
     e.target === dialog &&
     (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)
   )
-    dialog.close()
+    dialog.requestClose()
 }
 let people = [],
   catalog,
@@ -55,16 +61,26 @@ let people = [],
 const pretty = (s) => (s.charAt(0).toUpperCase() + s.slice(1).replaceAll('_', ' ')).replace(/ ab$/i, ' A/B')
 const block = (title, text, open = false, technical = false) =>
   `<details ${open ? 'open' : ''}><summary>${esc(title)}</summary><pre${technical ? ' class="identifier"' : ''}>${esc(text)}</pre></details>`
-function profile(id) {
-  const text = catalog.profiles[id] || ''
-  const [name, ...role] = text.startsWith('# ') ? text.split('\n')[0].slice(2).split(',') : [id]
+function profile(id, text = Object.hasOwn(catalog.profiles, id) ? catalog.profiles[id] : '') {
+  const heading = text.match(/^# ([^\n]+)(?:\n\n?|$)/)
+  const [name, ...role] = heading ? heading[1].split(',') : [id]
   return {
     id,
     name,
     role: role.join(',').trim(),
+    body: text.slice(heading?.[0].length || 0),
     text,
     image: [2, 1, 5, 4, 0, 3][Object.keys(catalog.profiles).indexOf(id) % 6],
   }
+}
+function participant(job) {
+  const prefix = catalog.customerPrefix
+  const latest = profile(job.customer).text
+  // Only strip a known prefix. For older formats keep the complete instructions available.
+  const original = prefix && job.instructions?.startsWith(prefix)
+    ? job.instructions.slice(prefix.length)
+    : job.instructions?.endsWith('\n' + latest) ? latest : ''
+  return { ...profile(job.customer, original), ...job, latest: latest !== original ? latest : '' }
 }
 function detail(p) {
   selected = p.id
@@ -73,11 +89,11 @@ function detail(p) {
     `<p class="muted">${esc(p.role)} · ID <code class="identifier">${esc(p.id)}</code> · Variante ${esc(p.variant)} · Rip. ${esc(p.repetition)}</p>
     <p class="row">${dot(p.status)}${states[p.status]} ${reaction(p)}</p>
     ${p.error ? `<p class="error">${esc(p.error)}</p>` : ''}
-    ${p.structured ? `<h3>Prima reazione</h3><p>${esc(p.structured.first_reaction || '—')}</p>` : ''}
-    ${p.text ? block('Profilo attuale', p.text, !p.structured) : ''}
+    ${p.structured ? results(p.structured) : ''}
+    ${p.text ? block(current.phase === 'pending' ? 'Profilo in anteprima' : 'Profilo usato nella simulazione', p.text, !p.structured) : ''}
+    ${p.latest ? block('Profilo attuale in libreria', p.latest) : ''}
     ${p.instructions ? block('Istruzioni originali', p.instructions) : ''}
     ${p.prompt ? block('Prompt completo', p.prompt) : ''}
-    ${p.structured ? block('Risultati strutturati', JSON.stringify(p.structured, null, 2), true, true) : ''}
     ${p.raw != null ? block('Risposta originale', p.raw) : ''}`,
     true,
   )
@@ -242,7 +258,7 @@ function showPanel() {
     `<progress aria-label="Sessioni completate" value="${done}" max="${total}"></progress><b>${done} / ${total}</b> completati${failed ? ' · ' + failed + ' errori' : ''}`
   people = current.jobs
     .filter((j) => j.variant === variant && j.repetition === repetition)
-    .map((j) => ({ ...profile(j.customer), ...j }))
+    .map(participant)
   draw()
   if (current.error) message(new Error(current.error))
 }
@@ -251,6 +267,8 @@ async function init() {
   catalog = settings
   draft = fromPreset(catalog.default)
   setRun(live || (await api('preview', draft)))
+  $('#profiles').disabled = !catalog.customerPrefix
+  if (!catalog.customerPrefix) message(new Error('Per gestire i profili riavvia il server di Simula e ricarica la pagina.'))
 }
 
 const busy = () => ['running', 'analyzing'].includes(current?.phase)
@@ -268,7 +286,9 @@ const field = (label, key, values, value) =>
 function navigate(id) {
   message()
   $('#home').hidden = id !== 'simulation'
-  $('#page').hidden = id === 'simulation'
+  $('#library').hidden = id !== 'profiles'
+  $('#page').hidden = id === 'simulation' || id === 'profiles'
+  if (id === 'simulation') $('#page').replaceChildren()
   document
     .querySelectorAll('nav button')
     .forEach((b) =>
@@ -278,12 +298,14 @@ function navigate(id) {
 }
 const changed = (area) => area.value !== area.defaultValue
 const leave = () =>
-  $('#page').hidden ||
   ![...document.querySelectorAll('#form textarea')].some(changed) ||
   confirm('Le modifiche non salvate andranno perse. Vuoi continuare?')
-$('nav').addEventListener('click', (e) => leave() || e.stopPropagation(), true)
+$('nav').addEventListener('click', (e) => {
+  if (!e.target.closest('#profiles') && !leave()) e.stopPropagation()
+}, true)
 window.onbeforeunload = (e) => {
-  if (!$('#page').hidden && [...document.querySelectorAll('#form textarea')].some(changed)) e.preventDefault()
+  if ([...document.querySelectorAll('#form textarea, dialog[open] form input, dialog[open] form textarea')].some(changed))
+    e.preventDefault()
 }
 // The newline after <textarea> is dropped by the HTML parser and protects one in the text.
 const editor = (kind, name, label, source, text, folder) => `<div class="editor" data-kind="${kind}">
@@ -365,6 +387,14 @@ function bindEditor(el, folder) {
   }
   refresh()
 }
+function profileChecks(selectedIds) {
+  $('.checks').innerHTML = Object.keys(catalog.profiles)
+    .map((id) => {
+      const p = profile(id)
+      return `<label><input type="checkbox" name="profiles" value="${esc(id)}" ${selectedIds.includes(id) ? 'checked' : ''}><span>${esc(p.name)}<small>${esc(p.role)}</small></span></label>`
+    })
+    .join('')
+}
 function configure(d) {
   navigate('configure')
   const analyst = d.analysis || {}
@@ -386,12 +416,8 @@ function configure(d) {
       </div>
       <div class="sheet">
         <h2>Clienti sintetici</h2>
-        <div class="checks">${Object.keys(catalog.profiles)
-          .map((id) => {
-            const p = profile(id)
-            return `<label><input type="checkbox" name="profiles" value="${esc(id)}" ${d.profiles.includes(id) ? 'checked' : ''}><span>${esc(p.name)}<small>${esc(p.role)}</small></span></label>`
-          })
-          .join('')}</div>
+        <div class="checks"></div>
+        <button type="button" class="btn" id="manageProfiles">${icon('users')}Gestisci profili</button>
       </div>
       <div class="sheet contents">
         <h2>Scenario e materiale</h2>
@@ -407,6 +433,9 @@ function configure(d) {
       <button class="btn primary" value="run">${icon('play')}Verifica e avvia</button></div>
     </form>`
   const form = $('#form')
+  profileChecks(d.profiles)
+  $('#manageProfiles').disabled = $('#profiles').disabled
+  $('#manageProfiles').onclick = () => $('#profiles').click()
   $('#cancel').onclick = () => leave() && home()
   form.elements.preset.onchange = (e) => {
     if (leave()) configure(fromPreset(e.target.value))
@@ -546,6 +575,54 @@ const actions = {
   contact: 'Contatta',
   other: 'Altro',
 }
+const signalNames = {
+  positive_signals: ['Segnali positivi', 'Nessuno'],
+  negative_signals: ['Segnali negativi', 'Nessuno'],
+  objections: ['Obiezioni', 'Nessuna'],
+  customer_feedback: ['Feedback spontaneo', 'Nessuno'],
+}
+function results(s) {
+  const has = (k) => Object.hasOwn(s, k)
+  const empty = (text) => `<span class="muted">${text}</span>`
+  const row = (label, value) => `<div><dt>${esc(label)}</dt><dd>${value}</dd></div>`
+  const list = (rows) => (rows.length ? `<dl class="facts">${rows.join('')}</dl>` : '')
+  const value = (v, none = 'Non disponibile') => {
+    if (v == null || v === '' || (Array.isArray(v) && !v.length)) return empty(none)
+    if (Array.isArray(v)) return `<ul>${v.map((x) => `<li>${value(x)}</li>`).join('')}</ul>`
+    if (typeof v === 'boolean') return v ? 'Sì' : 'No'
+    return esc(typeof v === 'object' ? JSON.stringify(v) : v)
+  }
+  const rating = (v) =>
+    v == null
+      ? empty('Non valutato')
+      : `<span class="rating"><span class="ticks" aria-hidden="true">${[1, 2, 3, 4, 5]
+          .map((n) => `<i${n <= v ? ' class="on"' : ''}></i>`)
+          .join('')}</span>${esc(v)} / 5</span>`
+  const scores = Object.keys(scoreNames).filter(has)
+  const skipped = s.attention === false && scores.every((k) => s[k] == null)
+  // An empty signal says nothing new when the customer never stopped on the message.
+  const signals = Object.keys(signalNames).filter((k) => has(k) && !(skipped && !s[k]?.length))
+  const known = ['first_reaction', 'attention', 'next_action', ...scores, ...Object.keys(signalNames)]
+  const others = Object.keys(s).filter((k) => !known.includes(k))
+  return `<section class="results" aria-label="Risultati della simulazione">
+    ${has('first_reaction') ? `<h3>Prima reazione</h3><p class="quote">${value(s.first_reaction)}</p>` : ''}
+    ${list([
+      ...(has('attention') ? [row('Attenzione: si è fermato/a', value(s.attention))] : []),
+      ...(has('next_action')
+        ? [row('Azione successiva', value(Object.hasOwn(actions, s.next_action) ? actions[s.next_action] : s.next_action))]
+        : []),
+    ])}
+    ${
+      skipped
+        ? '<p class="muted">Non si è fermato/a sul messaggio, quindi non ci sono valutazioni.</p>'
+        : scores.length
+          ? `<h3>Valutazioni</h3>${list(scores.map((k) => row(scoreNames[k], rating(s[k]))))}`
+          : ''
+    }
+    ${signals.length ? `<h3>Segnali e feedback</h3>${list(signals.map((k) => row(signalNames[k][0], value(s[k], signalNames[k][1]))))}` : ''}
+    ${others.length ? `<h3>Altri dati</h3>${list(others.map((k) => row(pretty(k), value(s[k]))))}` : ''}
+  </section>`
+}
 function reaction(p, compact = false) {
   const s = p.structured
   if (p.status !== 'completed' || !s) return ''
@@ -591,13 +668,25 @@ function summary(m) {
 }
 const disclaimer =
   'Risultati sintetici. Le percentuali descrivono soltanto le simulazioni eseguite e non misurano il mercato.'
+// Read the prompt saved with each response. The source files can change after a run.
+const inputs = (job) =>
+  job.prompt?.match(/^Scenario\n([\s\S]*?)\nProtocollo\n[\s\S]*?\nMateriale\n([\s\S]*)$/)?.slice(1) || []
+function context({ config, jobs }) {
+  const variants = new Map(jobs.map((j) => [j.variant, j]))
+  const item = (title, note, text) => `<div><h2>${title}</h2><small>${esc(note)}</small>
+    <pre tabindex="0" role="region" aria-label="${title}, ${esc(note)}">${esc(text ?? 'Testo non disponibile.')}</pre></div>`
+  return `<div class="sheet context"><div class="editors">
+    ${item('Scenario', pretty(config.scenario), inputs(jobs[0])[0])}
+    ${[...variants].map(([k, j]) => item('Materiale', 'Variante ' + k, inputs(j)[1])).join('')}
+  </div></div>`
+}
 function dashboard(filter = '') {
   if (!current) return showHistory()
   navigate('analysis')
   const m = current.metrics,
     c = current.config
   const title = `<div class="heading"><div><h1>Analisi · ${esc(pretty(c.name))}</h1>
-    <p class="muted">${disclaimer}</p></div><button class="btn" id="browse">${icon('history')}Storico</button></div>`
+    <p class="muted">${disclaimer}</p></div><button class="btn" id="browse">${icon('history')}Storico</button></div>${context(current)}`
   if (!m) {
     $('#page').innerHTML =
       title +
@@ -640,22 +729,39 @@ function dashboard(filter = '') {
           (
             j,
             i,
-          ) => `<button class="answer" data-row="${i}"><strong>${dot(j.status)} ${esc(profile(j.customer).name)}<small>Variante ${esc(j.variant)} · Rip. ${esc(j.repetition)}</small></strong>
+          ) => `<button class="answer" data-row="${i}"><strong>${dot(j.status)} ${esc(participant(j).name)}<small>Variante ${esc(j.variant)} · Rip. ${esc(j.repetition)}</small></strong>
         <span>${esc(j.error || j.structured?.first_reaction || states[j.status])}</span>${reaction(j)}</button>`,
         )
         .join('')}</div>
     </div>
     ${notes ? `<div class="sheet section"><h2>Segnali dai clienti</h2>${notes}</div>` : ''}
     <div class="sheet section"><h2>Analisi qualitativa del panel completo</h2>
-      ${reports.map(([file, text], i) => block('Report originale · ' + file, text, i === 0)).join('') || '<p>Nessun report disponibile per questa esecuzione.</p>'}
+      ${reports
+        .map(
+          ([file, text], i) => `<details ${i ? '' : 'open'}><summary>${esc('Report originale · ' + file)}</summary>
+        <div class="row copy"><button class="btn">Copia report</button><small role="status"></small></div><pre>${esc(text)}</pre></details>`,
+        )
+        .join('') || '<p>Nessun report disponibile per questa esecuzione.</p>'}
     </div>`
   $('#browse').onclick = showHistory
   if ($('#group')) $('#group').onchange = (e) => dashboard(e.target.value)
+  document.querySelectorAll('.copy').forEach((el, i) => {
+    const [button, status] = el.children
+    button.onclick = async () => {
+      status.textContent = ''
+      try {
+        await navigator.clipboard.writeText(reports[i][1])
+        status.textContent = 'Report copiato'
+      } catch {
+        status.textContent = 'Copia non riuscita. Seleziona il testo e copialo a mano.'
+      }
+    }
+  })
   document.querySelectorAll('.answer').forEach(
     (el, i) =>
       (el.onclick = () => {
         const job = jobs[i]
-        detail({ ...profile(job.customer), ...job })
+        detail(participant(job))
       }),
   )
 }
@@ -704,6 +810,7 @@ $('#help').onclick = () =>
   modal(
     'Guida a Simula',
     `<p>In <b>Configura</b> scegli un file YAML di partenza e i clienti. Puoi modificare i testi di scenario e materiale o creare nuovi file. Applica il piano per vedere il panel senza consumare quota. Solo la conferma di avvio apre le sessioni.</p>
+  <p>In <b>Profili</b> puoi creare, modificare o duplicare un cliente. In <b>Configura</b> scegli chi partecipa. I profili salvati restano disponibili per le simulazioni successive.</p>
   <p>Il punto vicino al nome indica lo stato tecnico. L’etichetta aggiuntiva riassume la reazione. Un cliente può prestare attenzione e poi ignorare il messaggio.</p>
   <p>Per le azioni diverse da <b>ignore</b>, il colore segue i segnali positivi o negativi. Segnali misti o assenti con un’azione registrata indicano una reazione interlocutoria.</p>
   <p>In <b>Storico</b> seleziona un’esecuzione per leggerne l’analisi. Torna a <b>Simulazione</b> per vederla sulla mappa.</p>

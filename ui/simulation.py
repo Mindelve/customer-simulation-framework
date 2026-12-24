@@ -10,7 +10,7 @@ from threading import Lock, Thread
 import yaml
 
 from customer_simulation import runner, analysis
-from customer_simulation.context import ROOT, read
+from customer_simulation.context import ROOT, image_name, read
 from .diagnostics import exception_details
 
 
@@ -68,32 +68,63 @@ def archive(name):
                 else analysis.calculate_metrics(rows))
 
 
-def prepare(data, catalog):
+def configuration(data, catalog):
     preset = catalog["presets"][data["preset"]]
+    if "revision" in data and data["revision"] != catalog["revisions"][data["preset"]]:
+        raise ValueError("Configurazione cambiata. Ricarica la pagina prima di continuare.")
     config = preset | {k: data[k] for k in ("name", "profiles", "scenario", "protocol",
                                             "concurrency", "provider", "model")}
+    if not config["profiles"]:
+        raise ValueError("Seleziona almeno un profilo")
     if not isinstance(config["profiles"], list) or not set(config["profiles"]) <= catalog["profiles"].keys():
         raise ValueError("Selezione dei profili non valida")
     for field in ("scenario", "protocol"):
         if config[field] not in catalog[field + "s"]:
             raise ValueError("Scenario o protocollo non disponibile")
-    analyst = preset.get("analysis", {}) | {"enabled": data["report"]}
-    config["analysis"] = analyst
+    config["analysis"] = preset.get("analysis", {}) | {"enabled": data["report"]}
+    config["repetitions"] = data.get("repetitions", preset["repetitions"])
+    if not isinstance(data["variants"], dict) or not data["variants"]:
+        raise ValueError("Scegli almeno un materiale")
+    # Avoid allocating unbounded job lists from a numeric HTTP input.
+    count = len(config["profiles"]) * len(data["variants"])
+    if type(config["repetitions"]) is not int or config["repetitions"] < 1:
+        raise ValueError("Le ripetizioni devono essere un intero positivo")
+    original_count = len(preset["profiles"]) * len(preset["variants"]) * preset["repetitions"]
+    if count * config["repetitions"] > max(10_000, original_count):
+        raise ValueError("Il piano supera le 10.000 sessioni. Riduci il panel, le varianti o le ripetizioni.")
+    return config
+
+
+def prepare(data, catalog):
+    config = configuration(data, catalog)
     # Staging only. The runner composes each prompt before this directory disappears.
     with TemporaryDirectory() as work:
         path = Path(work) / "experiment.yaml"
         config["variants"] = {}
         materials = {}
-        for i, key in enumerate(preset["variants"]):
-            item = data["variants"][key]
-            text = catalog["materials"][item["source"]] if item.get("source") else item["text"]
-            if not isinstance(text, str) or not text.strip():
-                raise ValueError("Inserisci un testo per ogni variante")
-            name = f"material_{i+1}.txt"
-            (path.parent / name).write_text(text, encoding="utf-8", newline="")
-            config["variants"][key] = name
-            materials[name] = text
-        path.write_text(yaml.safe_dump(config), encoding="utf-8")
+        for i, (key, item) in enumerate(data["variants"].items()):
+            text = catalog["materials"][item["source"]] if item.get("source") else item.get("text", "")
+            if not isinstance(text, str):
+                raise ValueError("Testo non valido")
+            files = []
+            if text.strip():
+                name = f"material_{i+1}.txt"
+                (path.parent / name).write_text(text, encoding="utf-8", newline="")
+                files.append(name)
+                materials[name] = text
+            if item.get("image"):
+                if item["image"] not in catalog["images"]:
+                    raise ValueError("Immagine non disponibile. Ricarica la pagina.")
+                image = (ROOT / "experiments" / item["image"]).read_bytes()
+                # Same path the runner uses in the result folder, so the saved YAML stays valid.
+                name = "inputs/" + image_name(image)
+                (path.parent / "inputs").mkdir(exist_ok=True)
+                (path.parent / name).write_bytes(image)
+                files.append(name)
+            if not files:
+                raise ValueError("Inserisci un testo o un'immagine per ogni variante")
+            config["variants"][key] = files[0] if len(files) == 1 else files
+        path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
         return (*runner.plan(path), materials)
 
 
@@ -102,13 +133,15 @@ class Simulation:
         self.lock = Lock()
         self.pending = None
         self.current = None
+        self.images = {}
 
     def preview(self, data, catalog):
         plan = prepare(data, catalog)
-        config, _, jobs, _ = plan
+        config, _, jobs, images, _ = plan
         ticket = token_hex(16)
         with self.lock:
             self.pending = ticket, plan
+            self.images = images
         return dict(ticket=ticket, config=config, jobs=[dict(j, status="pending") for j in jobs],
                     phase="pending")
 
@@ -133,7 +166,7 @@ class Simulation:
         with self.lock:
             self.current.update(values)
 
-    def execute(self, config, schema, jobs, materials):
+    def execute(self, config, schema, jobs, images, materials):
         rows = {runner.job_id(job): dict(job, status="pending") for job in jobs}
 
         def progress(directory, name, states):
@@ -159,7 +192,7 @@ class Simulation:
                         config["name"], config["provider"], config["model"], len(jobs))
             if (ROOT / "results").resolve() != ROOT / "results":
                 raise ValueError("Cartella risultati non valida")
-            directory, results = runner.run(config, schema, jobs, progress)
+            directory, results = runner.run(config, schema, jobs, images, progress)
             failed = any(r["status"] == "failed" for r in results)
             report = config["analysis"]["enabled"] and not failed
             self.update(phase="analyzing", analysis="Analisi in corso")

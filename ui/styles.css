@@ -463,7 +463,7 @@ dialog .heading {
     transition: none !important;
   }
 }
-@media (max-width: 850px) {
+@media (max-width: 990px) {
   .wrap {
     width: calc(100% - 32px);
   }
@@ -569,7 +569,8 @@ dialog p {
 }
 
 #page,
-#library {
+#library,
+#simulationLibrary {
   padding-bottom: 50px;
 }
 #form,
@@ -602,6 +603,23 @@ dialog p {
   min-height: 280px;
   margin: 0;
   line-height: 1.7;
+}
+.image-field {
+  display: grid;
+  gap: 12px;
+}
+.material-image {
+  display: block;
+  max-width: 100%;
+  max-height: 320px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+.material-image[hidden] {
+  display: none;
+}
+.context .material-image {
+  margin-top: 12px;
 }
 .editor .row {
   flex-wrap: wrap;
@@ -713,15 +731,18 @@ input[type='checkbox'] {
   padding-left: 38px;
   color: var(--ink);
 }
-#profileNote {
+#profileNote,
+#simulationNote {
   font-size: 13px;
   color: #08633e;
   overflow-wrap: anywhere;
 }
-#profileRows {
+#profileRows,
+#simulationRows {
   margin: 0;
 }
-#profileRows p {
+#profileRows p,
+#simulationRows p {
   padding: 24px;
 }
 .profile-row,
@@ -740,6 +761,27 @@ input[type='checkbox'] {
 }
 .profile-row:is(:hover, :focus-within) {
   background: var(--surface);
+}
+.profile-row.simulation-row {
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  padding-block: 16px;
+  overflow-wrap: anywhere;
+}
+.open-simulation,
+.remove {
+  color: var(--accent);
+  font-size: 13px;
+}
+.simulation-row .row {
+  gap: 18px;
+}
+#saveTarget {
+  overflow-wrap: anywhere;
+  margin-top: 6px;
+}
+#planCount {
+  align-self: center;
+  margin-right: auto;
 }
 .open-profile {
   grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1.4fr);
@@ -793,6 +835,14 @@ dialog:has(#profileForm) {
   height: max(240px, 100dvh - 465px);
 }
 @media (max-width: 780px) {
+  .profile-row.simulation-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .simulation-row .row {
+    justify-content: flex-end;
+    gap: 6px;
+  }
   .profile-row {
     gap: 4px;
     padding: 0 10px;
@@ -813,12 +863,18 @@ dialog:has(#profileForm) {
     display: none;
   }
 }
-@media (max-width: 520px) {
+@media (max-width: 560px) {
   nav button {
-    font-size: 12px;
+    font-size: clamp(10px, 3.1vw, 13px);
   }
   nav button svg {
     display: none;
+  }
+  #planCount {
+    width: 100%;
+  }
+  .simulation-row .row {
+    gap: 0;
   }
   #profileForm .pair {
     grid-template-columns: 1fr;

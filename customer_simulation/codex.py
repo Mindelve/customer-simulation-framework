@@ -1,7 +1,7 @@
 import json
 import os
 from pathlib import Path
-from shutil import which
+from shutil import copyfile, which
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -47,7 +47,7 @@ def check_login():
         raise RuntimeError("Verificare codex login status. Richiesto accesso ChatGPT.")
 
 
-def execute(prompt, model, effort, instructions, schema=None):
+def execute(prompt, model, effort, instructions, schema=None, images=()):
     env = environment()
     with TemporaryDirectory() as work:
         role = Path(work) / "role.md"
@@ -61,6 +61,11 @@ def execute(prompt, model, effort, instructions, schema=None):
             "--disable", "plugins", "--disable", "hooks", "-c", "forced_login_method=chatgpt",
             "-c", "project_doc_max_bytes=0", "--json", "-o", "final.txt", "-",
         ]
+        for i, image in enumerate(images, 1):
+            # A neutral local name keeps the experiment path away from the model.
+            name = f"image_{i}{image.suffix}"
+            copyfile(image, Path(work) / name)
+            command.insert(1 + i, f"--image={name}")
         if schema is not None:
             (Path(work) / "schema.json").write_text(json.dumps(schema), encoding="utf-8")
             command[-1:-1] = ["--output-schema", "schema.json"]

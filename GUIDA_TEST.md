@@ -14,6 +14,10 @@ Scegli una domanda prima di scrivere il materiale. Tienila nei tuoi appunti, fuo
 
 Avvia `.\.venv\Scripts\python.exe launch_ui.py` dalla radice del progetto dopo l'[installazione](README.md#avvio-in-powershell). In **Configura** scegli `demo/single.yaml`, `demo/experiment.yaml` o `demo/ab.yaml`. Con **Applica al panel** puoi esaminare i profili e il materiale offline. **Avvia simulazione** mostra il piano verificato e il conteggio delle sessioni prima della conferma. Per una prova reale controlla login e quota. Le istruzioni nelle sezioni successive valgono anche per la scelta del test e l'interpretazione dei risultati.
 
+Per preparare una prova riutilizzabile senza cambiare la demo, apri **Simulazioni → Nuova simulazione** oppure scegli **Duplica** accanto a una configurazione. Per esempio, parti da `demo/single.yaml`, dai alla prova il nome `turni_dicembre` e scegli **Aggiungi variante**. Seleziona un secondo materiale e imposta due ripetizioni. Con un profilo e due varianti vedrai quattro sessioni cliente.
+
+Salva gli eventuali nuovi testi con **Crea file**, poi scegli **Salva simulazione**. Troverai `experiments/turni_dicembre.yaml` nella lista. Seleziona **Apri** per controllare il panel, oppure **Modifica** e **Aggiorna simulazione** per riscrivere il file dopo la conferma. Le copie condividono i file dei profili, dello scenario e dei materiali. Per variare il testo solo nella copia crea un nuovo file di materiale. **Storico** conserva le esecuzioni precedenti.
+
 Per aggiungere un cliente, apri **Profili → Nuovo profilo** oppure **Gestisci profili** nella configurazione. Compila il nome, l’eventuale ruolo e la descrizione in Markdown. **Inserisci traccia** propone sezioni per dati anagrafici e professionali, personalità, abitudini e motivazioni. Puoi cambiare o eliminare tutti i titoli. Descrivi come la persona decide e cosa fa di solito, lasciando aperta la reazione al materiale. Evita credenziali, dati sensibili e ipotesi del team.
 
 Controlla l’ID prima di salvare. Per creare un cliente simile scegli **Duplica**, aggiorna anche i riferimenti nella descrizione e salva con un ID diverso. Con **Torna alla configurazione** ritrovi la bozza. Spunta i nuovi clienti che vuoi includere e verifica il numero di sessioni con **Applica al panel**. Lo YAML resta invariato.
@@ -49,6 +53,24 @@ Copy-Item -LiteralPath experiments/demo -Destination experiments/turni_dicembre 
 1. Nella copia, sostituisci il contenuto di `variant_a.md` con il testo esatto che vedrebbe il cliente. Per un A/B prepara anche `variant_b.md`. Usa file UTF-8 `.md` o `.txt` nella cartella dell'esperimento. Evita credenziali e dati sensibili.
 2. Scegli lo YAML per il tipo di test nella copia. Cambia `name`, per esempio in `turni_dicembre_ab`, e modifica i campi indicati nella sezione corrispondente. I frammenti YAML qui sotto mostrano solo le righe rilevanti. Mantieni le altre impostazioni del file.
 3. Usa in entrambi i comandi il percorso della copia, per esempio `experiments/turni_dicembre/ab.yaml` al posto di `experiments/demo/ab.yaml`.
+
+### Usare un'immagine
+
+Una variante può contenere un testo, un'immagine o entrambi, per esempio il testo del post con la sua grafica. Usa file PNG o JPEG fino a 3 MB.
+
+Dal browser, in **Configura** scegli **Carica immagine** nella variante. Il file viene salvato nella cartella dello YAML di partenza. Per usare solo l'immagine seleziona **Nuovo testo o solo immagine** e lascia vuoto il testo. Un'immagine con lo stesso nome e contenuto diverso viene rifiutata. Rinomina il file e riprova.
+
+Nello YAML indica un file oppure una lista con un testo e un'immagine.
+
+```yaml
+variants:
+  A: post.png
+  B: [variant_a.md, post.png]
+```
+
+Per isolare l'effetto della grafica mantieni identico il testo e cambia solo l'immagine. Il modello riceve l'intera immagine e può leggere anche dettagli che una persona non noterebbe scorrendo il feed. L'attenzione simulata non misura quindi se la grafica ferma lo scorrimento.
+
+### Aggiungere un cliente o cambiare canale
 
 Per aggiungere un cliente, crea un file Markdown libero in [profiles/](profiles/) sul modello di [marco_rinaldi.md](profiles/marco_rinaldi.md). Descrivi situazione, priorità e abitudini, lasciando aperta la reazione. Il nome del file senza estensione è l'ID. Per gli ID usa lettere ASCII, cifre, trattini o underscore.
 

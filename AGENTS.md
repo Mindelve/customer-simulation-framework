@@ -6,7 +6,7 @@ Per esempio, una fioraia può riconoscere il problema dei turni descritti in un 
 
 ## Che cosa stiamo costruendo
 
-Un panel riutilizzabile di clienti sintetici che incontra comunicazioni in situazioni concrete. Oggi il framework accetta testi e include un protocollo per un post sponsorizzato. Email, pagine di prodotto e telefonate richiedono scenari e protocolli adatti al canale. I sei profili dimostrativi del settore industriale italiano sono fittizi. I profili della startup andranno definiti con le informazioni raccolte sul campo.
+Un panel riutilizzabile di clienti sintetici che incontra comunicazioni in situazioni concrete. Oggi il framework accetta testi e immagini PNG o JPEG e include un protocollo per un post sponsorizzato. Email, pagine di prodotto e telefonate richiedono scenari e protocolli adatti al canale. I sei profili dimostrativi del settore industriale italiano sono fittizi. I profili della startup andranno definiti con le informazioni raccolte sul campo.
 
 Il team deve poter cambiare questi quattro elementi separatamente.
 

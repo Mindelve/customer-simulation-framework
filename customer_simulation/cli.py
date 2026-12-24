@@ -41,7 +41,7 @@ def main():
         if args.command == "analyze":
             print(json.dumps(analysis.analyze(args.directory, args.report), indent=2))
             return 0
-        config, schema, jobs = runner.plan(args.experiment, provider=args.provider, model=args.model)
+        config, schema, jobs, images = runner.plan(args.experiment, provider=args.provider, model=args.model)
         print(f"Simulazioni sintetiche: {len(jobs)}, {config['provider']} {config['model']} "
               f"({config['effort']}), concorrenza {config['concurrency']}", flush=True)
         if config.get("analysis", {}).get("enabled"):
@@ -49,7 +49,7 @@ def main():
         if args.dry_run:
             print(*(runner.job_id(job) for job in jobs), sep="\n")
             return 0
-        directory, results = runner.run(config, schema, jobs, progress)
+        directory, results = runner.run(config, schema, jobs, images, progress)
         print(directory)
         for result in results:
             if result["error"]:

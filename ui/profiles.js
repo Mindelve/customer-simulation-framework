@@ -151,6 +151,7 @@ ${esc(p?.body)}</textarea>
         const updated = await api('catalog')
         catalog.profiles = updated.profiles
         catalog.presets = updated.presets
+        catalog.revisions = updated.revisions
       }
       if (current?.phase === 'pending' && draft.profiles.includes(id)) current = await api('preview', draft)
     } catch {

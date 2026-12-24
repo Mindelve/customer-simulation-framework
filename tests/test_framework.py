@@ -6,13 +6,14 @@ import unittest
 from unittest.mock import patch
 
 from customer_simulation import analysis, runner
+from customer_simulation.context import MAX_IMAGE
 
 DEMO = runner.ROOT / "experiments/demo/experiment.yaml"
 
 
 class OrchestratorTests(unittest.TestCase):
     def test_states_and_failures(self):
-        config, schema, jobs = runner.plan(DEMO)
+        config, schema, jobs, images = runner.plan(DEMO)
         self.assertEqual(len(jobs), 6)
         self.assertEqual(len({j["instructions"] for j in jobs}), 6)
         self.assertEqual(len({j["prompt"] for j in jobs}), 1)
@@ -22,7 +23,7 @@ class OrchestratorTests(unittest.TestCase):
                 patch.object(runner.codex, "check_login"), patch.object(runner.codex, "execute") as cli:
             cli.side_effect = [("a", "non-json"), ("b", "{}"), subprocess.TimeoutExpired("codex", 120),
                                subprocess.CalledProcessError(1, ["codex", "segreto"])]
-            directory, rows = runner.run(config, schema, jobs[:4],
+            directory, rows = runner.run(config, schema, jobs[:4], images,
                                           lambda d, name, state: states.append(state))
             self.assertIn("pending", states[0].values())
             self.assertIn("running", states[0].values())
@@ -34,7 +35,7 @@ class OrchestratorTests(unittest.TestCase):
             self.assertEqual(json.loads((directory / "status.json").read_text()), states[-1])
 
     def test_cancel_before_start(self):
-        config, schema, jobs = runner.plan(DEMO)
+        config, schema, jobs, images = runner.plan(DEMO)
         cancelled = runner.Event()
         cancelled.set()
         with TemporaryDirectory() as work, patch.object(runner.codex, "execute") as cli:
@@ -112,7 +113,7 @@ class ProviderSetupTests(unittest.TestCase):
 class PlanTests(unittest.TestCase):
     def test_variants(self):
         path = DEMO.with_name("ab.yaml")
-        config, schema, jobs = runner.plan(path, repetitions=2)
+        config, schema, jobs, images = runner.plan(path, repetitions=2)
         self.assertEqual(len({runner.job_id(job) for job in jobs}), 4 * len(config["profiles"]))
         a, b = [j for j in jobs if j["customer"] == "marco_rinaldi" and j["repetition"] == 1]
         self.assertEqual(a["instructions"], b["instructions"])
@@ -135,13 +136,95 @@ class PlanTests(unittest.TestCase):
             profiles = Path(work) / "profiles"
             profiles.mkdir()
             (profiles / "new_person.md").write_text("Un nuovo cliente")
-            _, _, jobs = runner.plan(DEMO, profiles="all")
+            _, _, jobs, _ = runner.plan(DEMO, profiles="all")
             self.assertEqual([j["customer"] for j in jobs], ["new_person"])
+
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"prova"
+JPEG = b"\xff\xd8\xff" + b"prova"
+
+
+class ImageTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = Path(self.enterContext(TemporaryDirectory()))
+        self.path = self.folder / "experiment.yaml"
+        self.path.write_text(DEMO.read_text(encoding="utf-8"), encoding="utf-8")
+        (self.folder / "copy.md").write_text("Testo del post", encoding="utf-8")
+        (self.folder / "ipotesi_diretta.PNG").write_bytes(PNG)
+        (self.folder / "foto.jpg").write_bytes(JPEG)
+
+    def plan(self, **variants):
+        return runner.plan(self.path, profiles=["marco_rinaldi"], variants=variants)
+
+    def test_plan_text_image_or_both(self):
+        _, _, jobs, images = self.plan(A="copy.md", B="ipotesi_diretta.PNG", C=["copy.md", "foto.jpg"])
+        text, image, both = jobs
+        self.assertIsNone(text["attachment"])
+        self.assertTrue(text["prompt"].endswith("Materiale\nTesto del post"))
+        self.assertTrue(image["prompt"].endswith("Materiale\n[Immagine allegata]"))
+        self.assertTrue(both["prompt"].endswith("Testo del post\n\n[Immagine allegata]"))
+        self.assertEqual(images, {image["attachment"]: PNG, both["attachment"]: JPEG})
+        self.assertNotIn("ipotesi", json.dumps(jobs))
+
+    def test_invalid_images(self):
+        (self.folder / "falsa.png").write_text("testo")
+        (self.folder / "grande.png").write_bytes(PNG + bytes(MAX_IMAGE))
+        for files in ("falsa.png", "grande.png", "../fuori.png", [], ["foto.jpg", "ipotesi_diretta.PNG"],
+                      ["copy.md", "copy.md"], "experiment.yaml"):
+            with self.subTest(files=files), self.assertRaises(ValueError):
+                self.plan(A=files)
+
+    def test_run_keeps_the_planned_image_for_customers_and_analyst(self):
+        config, schema, jobs, images = self.plan(A="copy.md", B=["copy.md", "foto.jpg"])
+        (self.folder / "foto.jpg").unlink()
+        response = dict.fromkeys(analysis.SCORES)
+        response.update(first_reaction="Scorro oltre", attention=False, next_action="ignore", objections=[],
+                        positive_signals=[], negative_signals=[], customer_feedback=None)
+        config["concurrency"] = 1
+        with patch.object(runner, "ROOT", self.folder), patch.object(runner.codex, "check_login"), \
+                patch.object(runner.codex, "execute") as cli:
+            cli.side_effect = [("1", json.dumps(response)), ("2", json.dumps(response)), ("3", "Report")]
+            directory, rows = runner.run(config, schema, jobs, images)
+            self.assertEqual([r["status"] for r in rows], ["completed"] * 2)
+            analysis.analyze(directory, qualitative=True)
+        saved = directory / "inputs" / jobs[1]["attachment"]
+        self.assertEqual(saved.read_bytes(), JPEG)
+        self.assertEqual([c.args[5] for c in cli.call_args_list[:2]], [[], [saved]])
+        self.assertEqual(cli.call_args.kwargs["images"], [saved])
+        self.assertEqual(json.loads(cli.call_args.args[0])["images"], {"B": 1})
+
+    def test_providers_receive_the_image_without_its_path(self):
+        image = self.folder / "ipotesi_diretta.PNG"
+        done = subprocess.CompletedProcess([], 0, stderr="", stdout="")
+
+        def codex_run(command, cwd, **_):
+            self.assertIn("--image=image_1.PNG", command)
+            self.assertEqual((Path(cwd) / "image_1.PNG").read_bytes(), PNG)
+            self.assertNotIn("ipotesi", " ".join(command))
+            (Path(cwd) / "final.txt").write_text("ok")
+            done.stdout = '{"type":"thread.started","thread_id":"t"}\n{"type":"turn.completed"}\n'
+            return done
+
+        def claude_run(command, input, **_):
+            content = json.loads(input)["message"]["content"]
+            self.assertEqual([c["type"] for c in content], ["image", "text"])
+            self.assertEqual(content[0]["source"]["media_type"], "image/png")
+            self.assertEqual(content[1]["text"], "Reagisci")
+            self.assertNotIn("ipotesi", input + " ".join(command))
+            done.stdout = '{"type":"system"}\n' + json.dumps(dict(type="result", subtype="success", session_id="s",
+                result="ok", modelUsage={"claude-haiku-5-5": {}})) + "\n"
+            return done
+
+        for cli, fake, model in ((runner.codex, codex_run, "gpt-6-luna"),
+                                 (runner.claude, claude_run, "claude-haiku-5-5")):
+            with self.subTest(model=model), patch.object(cli, "executable", return_value="cli"), \
+                    patch.object(subprocess, "run", side_effect=fake):
+                self.assertEqual(cli.execute("Reagisci", model, "low", "Marco", {}, [image])[1], "ok")
 
 
 class OfflineWorkflowTests(unittest.TestCase):
     def test_saved_panel_and_repeat_analysis(self):
-        config, schema, jobs = runner.plan(DEMO.with_name("ab.yaml"), profiles=["marco_rinaldi"])
+        config, schema, jobs, images = runner.plan(DEMO.with_name("ab.yaml"), profiles=["marco_rinaldi"])
         response = dict.fromkeys(analysis.SCORES)
         response.update(first_reaction="Scorro oltre", attention=False, next_action="ignore",
                         objections=[], positive_signals=[], negative_signals=[], customer_feedback=None)
@@ -149,7 +232,7 @@ class OfflineWorkflowTests(unittest.TestCase):
                 patch.object(runner.codex, "check_login"), patch.object(runner.codex, "execute") as cli:
             cli.side_effect = [("1", json.dumps(response)), ("2", json.dumps(response)),
                                ("3", "Primo report"), ("4", "Secondo report")]
-            directory, rows = runner.run(config, schema, jobs)
+            directory, rows = runner.run(config, schema, jobs, images)
             self.assertEqual([row["status"] for row in rows], ["completed"] * 2)
             files = list((directory / "responses").glob("*.json"))
             before = [p.read_bytes() for p in files]

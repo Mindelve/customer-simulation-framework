@@ -6,7 +6,7 @@ from statistics import mean
 import yaml
 
 from .context import ROOT, read
-from .runner import provider, save
+from .runner import attachments, provider, save
 
 
 SCORES = ("comprehension", "message_interest", "product_interest", "relevance",
@@ -45,8 +45,13 @@ def report(directory, rows, metrics, output):
         "responses": [{k: r[k] for k in ("customer", "variant", "repetition", "structured")}
                       for r in valid],
     }
+    names = {r["variant"]: r["attachment"] for r in valid if r.get("attachment")}
+    images = sorted(set(names.values()))
+    if images:
+        context["images"] = {variant: images.index(name) + 1 for variant, name in names.items()}
     instructions = read(ROOT / "prompts/analyst.md")
-    thread, text = cli.execute(json.dumps(context, ensure_ascii=False), model, effort, instructions)
+    thread, text = cli.execute(json.dumps(context, ensure_ascii=False), model, effort, instructions,
+                               images=attachments(directory, images))
     if not text.strip():
         raise ValueError("Report vuoto")
     path = output / datetime.now().strftime("report_%Y%m%d_%H%M%S_%f.md")

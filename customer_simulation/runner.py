@@ -9,7 +9,7 @@ import jsonschema
 import yaml
 
 from . import claude, codex
-from .context import ROOT, compose, read
+from .context import IMAGE_SUFFIXES, ROOT, TEXT_SUFFIXES, compose, image_name, read
 
 
 def save(path, data):
@@ -25,6 +25,24 @@ def provider(settings):
     if settings["effort"] not in ("low", "medium", "high", "xhigh", "max"):
         raise ValueError("Effort non valido")
     return cli
+
+
+def load_material(folder, files):
+    """Return the text and the image bytes of a variant, either of which can be missing."""
+    text = image = None
+    for filename in [files] if isinstance(files, str) else files:
+        source = (folder / filename).resolve()
+        if not source.is_relative_to(folder.resolve()):
+            raise ValueError("Materiale richiesto nella cartella dell'esperimento")
+        if source.suffix in TEXT_SUFFIXES and text is None:
+            text = read(source)
+        elif source.suffix.lower() in IMAGE_SUFFIXES and image is None:
+            image = source.read_bytes()
+        else:
+            raise ValueError("Ogni variante accetta un testo .md o .txt, un'immagine PNG o JPEG, o entrambi")
+    if text is None and image is None:
+        raise ValueError("Specificare un materiale per ogni variante")
+    return text, image
 
 
 def plan(path, **overrides):
@@ -63,25 +81,31 @@ def plan(path, **overrides):
     schema = json.loads(read(protocol.with_suffix(".json")))
     jsonschema.Draft202012Validator.check_schema(schema)
     scenario = ROOT / "scenarios" / (config["scenario"] + ".md")
-    jobs = []
-    for variant, filename in variants.items():
-        stimulus = (path.parent / filename).resolve()
-        if not stimulus.is_relative_to(path.parent.resolve()) or stimulus.suffix not in (".md", ".txt"):
-            raise ValueError("Materiale testuale richiesto nella cartella dell'esperimento")
+    jobs, images = [], {}
+    for variant, files in variants.items():
+        text, image = load_material(path.parent, files)
+        attachment = None
+        if image is not None:
+            attachment = image_name(image)
+            images[attachment] = image
         for customer in profiles:
             profile = ROOT / "profiles" / (customer + ".md")
-            instructions, prompt = compose(profile, scenario, stimulus, protocol)
+            instructions, prompt = compose(profile, scenario, text, protocol, image is not None)
             for repetition in range(1, config["repetitions"] + 1):
                 jobs.append(dict(customer=customer, variant=variant, repetition=repetition,
-                                 instructions=instructions, prompt=prompt))
+                                 instructions=instructions, prompt=prompt, attachment=attachment))
     if len({job_id(job).casefold() for job in jobs}) != len(jobs):
         raise ValueError("Nomi di risposta duplicati")
     config["profiles"] = profiles
-    return config, schema, jobs
+    return config, schema, jobs, images
 
 
 def job_id(job):
     return f"{job['customer']}_{job['variant']}_{job['repetition']}"
+
+
+def attachments(directory, names):
+    return [directory / "inputs" / name for name in names if name]
 
 
 def simulate(directory, config, schema, job, cancelled):
@@ -92,7 +116,8 @@ def simulate(directory, config, schema, job, cancelled):
         if cancelled.is_set():
             raise RuntimeError("Interrotto prima dell'avvio")
         result["thread_id"], result["raw"] = provider(config).execute(
-            job["prompt"], config["model"], config["effort"], job["instructions"], schema)
+            job["prompt"], config["model"], config["effort"], job["instructions"], schema,
+            attachments(directory, [job["attachment"]]))
         if not isinstance(result["raw"], str):
             raise ValueError("Messaggio finale mancante")
         data = json.loads(result["raw"])
@@ -111,11 +136,15 @@ def simulate(directory, config, schema, job, cancelled):
     return result
 
 
-def run(config, schema, jobs, progress=None):
+def run(config, schema, jobs, images, progress=None):
     provider(config).check_login()
     directory = ROOT / "results" / (config["name"] + datetime.now().strftime("_%Y%m%d_%H%M%S_%f"))
     directory.mkdir(parents=True)
     (directory / "responses").mkdir()
+    if images:
+        (directory / "inputs").mkdir()
+        for name, data in images.items():
+            (directory / "inputs" / name).write_bytes(data)
     (directory / "experiment.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
     save(directory / "schema.json", schema)
     states = {job_id(job): "pending" for job in jobs}

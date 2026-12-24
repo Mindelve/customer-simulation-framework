@@ -2,11 +2,12 @@ name: advertising_single
 provider: codex
 model: gpt-6-luna
 effort: low
-profiles: [marco_rinaldi]
+profiles:
+- giovanni_antonini
 scenario: social_feed
 protocol: advertising
 variants:
-  A: variant_a.md
+  A: test.jpeg
 concurrency: 1
 repetitions: 1
 analysis:

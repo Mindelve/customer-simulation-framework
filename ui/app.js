@@ -94,6 +94,7 @@ function detail(p) {
     ${p.latest ? block('Profilo attuale in libreria', p.latest) : ''}
     ${p.instructions ? block('Istruzioni originali', p.instructions) : ''}
     ${p.prompt ? block('Prompt completo', p.prompt) : ''}
+    ${attachment(p)}
     ${p.raw != null ? block('Risposta originale', p.raw) : ''}`,
     true,
   )
@@ -268,14 +269,25 @@ async function init() {
   draft = fromPreset(catalog.default)
   setRun(live || (await api('preview', draft)))
   $('#profiles').disabled = !catalog.customerPrefix
-  if (!catalog.customerPrefix) message(new Error('Per gestire i profili riavvia il server di Simula e ricarica la pagina.'))
+  $('#simulations').disabled = !catalog.revisions
+  if (!catalog.revisions || !catalog.images) message(new Error('Il server di Simula non è aggiornato. Riavvialo e ricarica la pagina per gestire simulazioni e immagini.'))
 }
 
 const busy = () => ['running', 'analyzing'].includes(current?.phase)
+const isImage = (file) => /\.(png|jpe?g)$/i.test(file)
+const imageUrl = (kind, name) => `/api/images/${kind}/${name.split('/').map(encodeURIComponent).join('/')}`
+// Read the image saved with the run. Before the run exists the server holds it with the plan.
+const attachment = (job) => job.attachment
+  ? `<img class="material-image" alt="Immagine della variante ${esc(job.variant)}" src="${esc(imageUrl(
+      current.directory ? 'results/' + current.directory : 'plan', job.attachment))}">`
+  : ''
 function fromPreset(preset) {
   const c = catalog.presets[preset]
-  const variants = Object.fromEntries(Object.entries(c.variants).map(([k, source]) => [k, { source }]))
-  return { ...c, variants, preset, report: !!c.analysis?.enabled }
+  const variants = Object.fromEntries(Object.entries(c.variants).map(([k, files]) => {
+    files = [files].flat()
+    return [k, { source: files.find((f) => !isImage(f)), image: files.find(isImage) }]
+  }))
+  return { ...c, variants, preset, revision: catalog.revisions?.[preset], report: !!c.analysis?.enabled }
 }
 const options = (values, current) =>
   values
@@ -297,28 +309,41 @@ function navigate(id) {
   window.scrollTo(0, 0)
 }
 const changed = (area) => area.value !== area.defaultValue
+const formState = (form) => JSON.stringify([...new FormData(form)])
+const hasChanges = () => {
+  const form = $('#form')
+  return form && (formState(form) !== form.initialState || [...form.querySelectorAll('textarea')].some(changed))
+}
 const leave = () =>
-  ![...document.querySelectorAll('#form textarea')].some(changed) ||
+  !hasChanges() ||
   confirm('Le modifiche non salvate andranno perse. Vuoi continuare?')
 $('nav').addEventListener('click', (e) => {
   if (!e.target.closest('#profiles') && !leave()) e.stopPropagation()
 }, true)
 window.onbeforeunload = (e) => {
-  if ([...document.querySelectorAll('#form textarea, dialog[open] form input, dialog[open] form textarea')].some(changed))
+  if (hasChanges() || [...document.querySelectorAll('dialog[open] form input, dialog[open] form textarea')].some(changed))
     e.preventDefault()
 }
 // The newline after <textarea> is dropped by the HTML parser and protects one in the text.
-const editor = (kind, name, label, source, text, folder) => `<div class="editor" data-kind="${kind}">
-  <label>${esc(label)}<select name="${name}">${options(Object.keys(catalog[kind]), source)}<option value="" ${source ? '' : 'selected'}>${kind === 'scenarios' ? 'Nuovo scenario' : 'Nuovo testo'}</option></select></label>
+const editor = (kind, name, label, source, text, folder, image) => `<div class="editor" data-kind="${kind}">
+  <label>${esc(label)}<select name="${name}">${options(Object.keys(catalog[kind]), source)}<option value="" ${source ? '' : 'selected'}>${kind === 'scenarios' ? 'Nuovo scenario' : 'Nuovo testo o solo immagine'}</option></select></label>
   <textarea aria-label="Testo ${esc(label)}" required>\n${esc(source ? catalog[kind][source] : text)}</textarea>
   <label class="filename">Nome del nuovo file in ${esc(folder)}<input pattern="[a-zA-Z0-9_\\-]+" title="Lettere, numeri, trattini e underscore, senza estensione" maxlength="80"></label>
-  <div class="row"><button type="button" class="btn save"></button><button type="button" class="btn revert">Annulla modifiche</button><small role="status"></small></div>
+  <div class="row text-actions"><button type="button" class="btn save"></button><button type="button" class="btn revert">Annulla modifiche</button><small role="status"></small></div>
+  ${kind === 'materials' && catalog.images ? `<div class="image-field">
+    <label>Immagine<select name="image_${name}"><option value="">Nessuna immagine</option>${options(catalog.images, image)}</select></label>
+    <img class="material-image" alt="Anteprima dell’immagine selezionata" hidden>
+    <div class="row"><button type="button" class="btn upload">${icon('plus')}Carica immagine</button>
+    <small role="status">PNG o JPEG, massimo 3 MB</small></div>
+    <input type="file" accept="image/png,image/jpeg" hidden aria-label="File immagine">
+  </div>` : ''}
 </div>`
 function bindEditor(el, folder) {
   const { kind } = el.dataset
   const [select, area, name, save, revert, status] = [
-    'select', 'textarea', 'input', '.save', '.revert', '[role=status]',
+    'select', 'textarea', 'input', '.save', '.revert', '.text-actions [role=status]',
   ].map((s) => el.querySelector(s))
+  const image = el.querySelector('.image-field select')
   let opened = select.value
   function refresh(note = '') {
     const isNew = !select.value,
@@ -328,6 +353,7 @@ function bindEditor(el, folder) {
     save.disabled = !area.value.trim() || (!isNew && !dirty)
     revert.hidden = isNew || !dirty
     status.textContent = note || (!isNew && dirty ? 'Modifiche non salvate' : '')
+    area.required = !image?.value
     // A new material can run unsaved. The server reads every other text from its file.
     area.setCustomValidity(
       isNew
@@ -335,6 +361,7 @@ function bindEditor(el, folder) {
         : dirty ? 'Salva o annulla le modifiche prima di continuare.' : '',
     )
   }
+  if (image) bindImage(el, folder, refresh)
   select.onchange = () => {
     if (changed(area) && !confirm('Le modifiche non salvate andranno perse. Vuoi continuare?')) {
       select.value = opened
@@ -387,6 +414,52 @@ function bindEditor(el, folder) {
   }
   refresh()
 }
+function bindImage(el, folder, refresh) {
+  const box = el.querySelector('.image-field')
+  const [select, preview, upload, status, file] = ['select', 'img', '.upload', '[role=status]', '[type=file]']
+    .map((s) => box.querySelector(s))
+  select.onchange = () => {
+    preview.hidden = !select.value
+    if (select.value) preview.src = imageUrl('library', select.value)
+    else preview.removeAttribute('src')
+    refresh()
+  }
+  upload.onclick = () => file.click()
+  file.onchange = async () => {
+    const [chosen] = file.files
+    file.value = ''
+    if (!chosen) return
+    if (chosen.size > 3_000_000) return void (status.textContent = 'Immagine troppo grande. Il limite è 3 MB.')
+    const extension = chosen.name.match(/\.(png|jpe?g)$/i)?.[0].toLowerCase()
+    if (!extension) return void (status.textContent = 'Scegli un file PNG o JPEG.')
+    const stem = chosen.name.slice(0, -extension.length).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 80)
+    const name = folder + stem + extension
+    upload.disabled = true
+    status.textContent = 'Caricamento in corso'
+    try {
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.onload = () => resolve(reader.result.split(',')[1])
+        reader.onerror = () => reject(new Error('Impossibile leggere il file.'))
+        reader.readAsDataURL(chosen)
+      })
+      await api('images', { name, data })
+      if (!catalog.images.includes(name)) {
+        catalog.images.push(name)
+        document.querySelectorAll('.image-field select').forEach((list) => list.add(new Option(name, name)))
+      }
+      select.value = name
+      select.dispatchEvent(new Event('change'))
+      status.textContent = 'Salvata in experiments/' + name
+    } catch (err) {
+      status.textContent = err instanceof TypeError ? 'Server non raggiungibile. Immagine non caricata.' : err.message
+    } finally {
+      upload.disabled = false
+    }
+  }
+  select.onchange()
+}
 function profileChecks(selectedIds) {
   $('.checks').innerHTML = Object.keys(catalog.profiles)
     .map((id) => {
@@ -395,24 +468,25 @@ function profileChecks(selectedIds) {
     })
     .join('')
 }
-function configure(d) {
+function configure(d, fromLibrary = false) {
   navigate('configure')
-  const analyst = d.analysis || {}
   const folder = d.preset.slice(0, d.preset.lastIndexOf('/') + 1)
   $('#page').innerHTML =
-    `<div class="heading"><h1>Configura esperimento</h1><button class="btn" id="cancel">Annulla</button></div>
+    `<div class="heading"><h1>${d.create ? 'Nuova simulazione' : 'Configura simulazione'}</h1><button class="btn" id="cancel">Annulla</button></div>
     <form id="form">
       <div class="sheet">
-        <h2>Esperimento</h2>
+        <h2>Simulazione</h2>
         ${field('Configurazione di partenza', 'preset', Object.keys(catalog.presets), d.preset)}
-        <label>Nome esperimento<input name="name" required pattern="[a-zA-Z0-9_\\-]+" title="Lettere, numeri, trattini e underscore" maxlength="80" value="${esc(d.name)}"></label>
+        <label>Nome simulazione<input name="name" required pattern="[a-zA-Z0-9_\\-]+" title="Lettere, numeri, trattini e underscore" maxlength="80" value="${esc(d.name)}" placeholder="es. turni_dicembre"></label>
+        <small id="saveTarget"></small>
         ${field('Protocollo', 'protocol', Object.keys(catalog.protocols), d.protocol)}
         <h2>Esecuzione</h2>
         <div class="pair">${field('Provider', 'provider', Object.keys(catalog.models), d.provider)}
         ${field('Modello', 'model', catalog.models[d.provider], d.model)}</div>
-        <label>Agenti contemporanei<input name="concurrency" type="number" min="1" required value="${d.concurrency}"></label>
+        <div class="pair"><label>In parallelo<input name="concurrency" type="number" min="1" required value="${d.concurrency}"></label>
+        <label>Ripetizioni<input name="repetitions" type="number" min="1" required value="${d.repetitions}"></label></div>
         <label class="row"><input type="checkbox" name="report" ${d.report ? 'checked' : ''}>Report dell’analista (+1 sessione)</label>
-        <p class="muted">Effort ${esc(d.effort)} · Ripetizioni per variante ${d.repetitions}</p>
+        <p class="muted">Effort ${esc(d.effort)}</p>
       </div>
       <div class="sheet">
         <h2>Clienti sintetici</h2>
@@ -421,59 +495,125 @@ function configure(d) {
       </div>
       <div class="sheet contents">
         <h2>Scenario e materiale</h2>
-        <p class="muted">Salvare un file esistente lo aggiorna in tutti gli esperimenti che lo usano. Usa solo testi privi di credenziali e dati sensibili, perché vengono inviati al provider.</p>
+        <p class="muted">Salvare un file esistente lo aggiorna in tutti gli esperimenti che lo usano. Usa solo testi e immagini privi di credenziali e dati sensibili, perché vengono inviati al provider.</p>
         <div class="editors">
           ${editor('scenarios', 'scenario', 'Scenario', d.scenario, '', 'scenarios/')}
-          ${Object.entries(d.variants)
-            .map(([k, v], i) => editor('materials', 'source' + i, 'Materiale, variante ' + k, v.source, v.text, 'experiments/' + folder))
-            .join('')}
         </div>
+        <button type="button" class="btn" id="addVariant">${icon('plus')}Aggiungi variante</button>
       </div>
-      <div class="submit"><button class="btn" value="preview">Applica al panel</button>
-      <button class="btn primary" value="run">${icon('play')}Verifica e avvia</button></div>
+      <div class="submit"><strong id="planCount" aria-live="polite"></strong>
+      <button class="btn" value="preview">Applica al panel</button>
+      <button class="btn" value="run">${icon('play')}Verifica e avvia</button>
+      <button class="btn primary" id="saveSimulation" value="save">Salva simulazione</button></div>
     </form>`
   const form = $('#form')
+  const { name, preset, repetitions, report } = form.elements
+  const updating = () => !d.create && name.value === catalog.presets[d.preset].name
+  const materials = () => [...form.querySelectorAll('[data-kind=materials]')]
+  function refreshPlan() {
+    const editors = materials()
+    const n = form.querySelectorAll('[name=profiles]:checked').length * editors.length * Number(repetitions.value)
+    $('#planCount').textContent = n + (n === 1 ? ' sessione cliente' : ' sessioni cliente') + (report.checked ? ' + 1 analista' : '')
+    $('#saveSimulation').disabled = !d.revision
+    $('#saveSimulation').textContent = updating() ? 'Aggiorna simulazione' : 'Salva simulazione'
+    $('#saveTarget').textContent = updating()
+      ? 'Aggiorni ' + d.preset + '. Cambia nome per salvare una copia.'
+      : 'Nuovo file in experiments/' + (name.value || 'nome') + '.yaml'
+    editors.forEach((el) => { el.querySelector('.remove').hidden = editors.length === 1 })
+  }
+  function addVariant(key, item = {}) {
+    $('.editors').insertAdjacentHTML('beforeend', editor('materials', 'source_' + key,
+      'Materiale, variante ' + key, item.source, item.text, 'experiments/' + folder, item.image))
+    const el = $('.editors').lastElementChild
+    el.dataset.variant = key
+    el.querySelector('.text-actions').insertAdjacentHTML('beforeend',
+      `<button type="button" class="remove">Rimuovi variante ${esc(key)}</button>`)
+    el.querySelector('.remove').onclick = () => {
+      if (changed(el.querySelector('textarea')) && !confirm('Rimuovere la variante e perdere il testo non salvato?')) return
+      el.remove()
+      refreshPlan()
+    }
+    bindEditor(el, folder)
+    return el
+  }
+  bindEditor($('.editor'), folder)
+  Object.entries(d.variants).forEach(([key, item]) => addVariant(key, item))
+  if (!d.revision) {
+    $('#addVariant').hidden = repetitions.disabled = true
+    form.querySelectorAll('.remove').forEach((button) => { button.disabled = true })
+  }
+  $('#addVariant').onclick = () => {
+    const used = materials().map((el) => el.dataset.variant.toUpperCase())
+    let i = 1
+    while (used.includes('V' + i)) i++
+    const key = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].find((letter) => !used.includes(letter)) || 'V' + i
+    addVariant(key).querySelector('select').focus()
+    refreshPlan()
+  }
   profileChecks(d.profiles)
+  form.initialState = formState(form)
+  form.oninput = refreshPlan
+  refreshPlan()
+  if (d.create) name.focus()
   $('#manageProfiles').disabled = $('#profiles').disabled
   $('#manageProfiles').onclick = () => $('#profiles').click()
-  $('#cancel').onclick = () => leave() && home()
-  form.elements.preset.onchange = (e) => {
-    if (leave()) configure(fromPreset(e.target.value))
-    else e.target.value = d.preset
+  $('#cancel').onclick = () => leave() && (fromLibrary ? showSimulations() : home())
+  preset.onchange = () => {
+    const next = preset.value
+    preset.value = d.preset
+    if (leave()) configure({ ...fromPreset(next), ...(d.create ? { create: true, name: name.value } : {}) }, fromLibrary)
   }
   form.elements.model.required = true
   form.elements.provider.onchange = (e) => {
     form.elements.model.innerHTML =
       '<option value="">Scegli un modello</option>' + options(catalog.models[e.target.value], null)
   }
-  form.querySelectorAll('.editor').forEach((el) => bindEditor(el, folder))
   form.onsubmit = async (e) => {
     e.preventDefault()
     const fd = new FormData(form)
-    const variants = Object.fromEntries(
-      Object.keys(d.variants).map((k, i) => [
-        k,
-        { source: fd.get('source' + i), text: form.querySelectorAll('[data-kind=materials] textarea')[i].value },
-      ]),
-    )
+    const variants = Object.fromEntries(materials().map((el) => {
+      const source = el.querySelector('select').value
+      const image = el.querySelector('.image-field select')?.value
+      return [el.dataset.variant, {
+        ...(source ? { source } : { text: el.querySelector('textarea').value }),
+        ...(image ? { image } : {}),
+      }]
+    }))
+    const checked = fd.getAll('profiles')
     const input = {
-      ...Object.fromEntries(fd),
-      profiles: fd.getAll('profiles'),
+      ...d,
+      name: name.value,
+      provider: fd.get('provider'),
+      model: fd.get('model'),
+      scenario: fd.get('scenario'),
+      protocol: fd.get('protocol'),
+      profiles: [...d.profiles.filter((id) => checked.includes(id)), ...checked.filter((id) => !d.profiles.includes(id))],
       concurrency: Number(fd.get('concurrency')),
       report: fd.has('report'),
       variants,
-      effort: d.effort,
-      repetitions: d.repetitions,
-      analysis: analyst,
+      repetitions: Number(repetitions.value),
     }
+    const saving = e.submitter?.value === 'save'
+    if (saving && updating() && !confirm(`Aggiornare experiments/${d.preset}? La riscrittura dello YAML rimuove eventuali commenti. Le esecuzioni passate resteranno invariate.`)) return
+    form.inert = true
+    let saved
     try {
-      const plan = await api('preview', input)
-      draft = input
+      if (saving) {
+        saved = await api('simulations', { ...input, update: updating() })
+        catalog = await api('catalog')
+      }
+      const next = saved ? fromPreset(saved.preset) : input
+      const plan = await api('preview', next)
+      if (!form.isConnected) return
+      draft = next
       setRun(plan)
+      if (saved) showSimulations('Salvata in experiments/' + saved.preset)
       if (e.submitter?.value === 'run') review(plan)
     } catch (err) {
-      message(err)
+      message(saved ? new Error('Simulazione salvata. Ricarica la pagina per aggiornare il panel.') : err)
       window.scrollTo(0, 0)
+    } finally {
+      form.inert = false
     }
   }
 }
@@ -517,6 +657,7 @@ async function poll() {
       showPanel()
       if ($('#analysis').hasAttribute('aria-current')) dashboard()
       if ($('#history').hasAttribute('aria-current') && !busy()) showHistory()
+      if ($('#simulations').hasAttribute('aria-current') && !busy()) renderSimulations()
     }
     const after = people.find((p) => p.id === selected)
     if (dialog.open && after && before?.status !== after.status) detail(after)
@@ -551,7 +692,7 @@ function review(plan) {
 $('#simulation').onclick = home
 $('#configure').onclick = () => configure(draft)
 $('#launch').onclick = async () => {
-  if (current.phase !== 'pending') return configure(draft)
+  if (current.phase !== 'pending') return configure({ ...draft, name: '', create: true })
   try {
     review(await api('preview', draft))
   } catch (err) {
@@ -673,11 +814,11 @@ const inputs = (job) =>
   job.prompt?.match(/^Scenario\n([\s\S]*?)\nProtocollo\n[\s\S]*?\nMateriale\n([\s\S]*)$/)?.slice(1) || []
 function context({ config, jobs }) {
   const variants = new Map(jobs.map((j) => [j.variant, j]))
-  const item = (title, note, text) => `<div><h2>${title}</h2><small>${esc(note)}</small>
-    <pre tabindex="0" role="region" aria-label="${title}, ${esc(note)}">${esc(text ?? 'Testo non disponibile.')}</pre></div>`
+  const item = (title, note, text, image = '') => `<div><h2>${title}</h2><small>${esc(note)}</small>
+    <pre tabindex="0" role="region" aria-label="${title}, ${esc(note)}">${esc(text ?? 'Testo non disponibile.')}</pre>${image}</div>`
   return `<div class="sheet context"><div class="editors">
     ${item('Scenario', pretty(config.scenario), inputs(jobs[0])[0])}
-    ${[...variants].map(([k, j]) => item('Materiale', 'Variante ' + k, inputs(j)[1])).join('')}
+    ${[...variants].map(([k, j]) => item('Materiale', 'Variante ' + k, inputs(j)[1], attachment(j))).join('')}
   </div></div>`
 }
 function dashboard(filter = '') {
@@ -809,11 +950,12 @@ $('#history').onclick = showHistory
 $('#help').onclick = () =>
   modal(
     'Guida a Simula',
-    `<p>In <b>Configura</b> scegli un file YAML di partenza e i clienti. Puoi modificare i testi di scenario e materiale o creare nuovi file. Applica il piano per vedere il panel senza consumare quota. Solo la conferma di avvio apre le sessioni.</p>
+    `<p>In <b>Configura</b> scegli un file YAML di partenza e i clienti. Puoi modificare i testi di scenario e materiale, creare nuovi file o caricare un’immagine PNG o JPEG per ogni variante. Applica il piano per vedere il panel senza consumare quota. Solo la conferma di avvio apre le sessioni.</p>
   <p>In <b>Profili</b> puoi creare, modificare o duplicare un cliente. In <b>Configura</b> scegli chi partecipa. I profili salvati restano disponibili per le simulazioni successive.</p>
   <p>Il punto vicino al nome indica lo stato tecnico. L’etichetta aggiuntiva riassume la reazione. Un cliente può prestare attenzione e poi ignorare il messaggio.</p>
   <p>Per le azioni diverse da <b>ignore</b>, il colore segue i segnali positivi o negativi. Segnali misti o assenti con un’azione registrata indicano una reazione interlocutoria.</p>
-  <p>In <b>Storico</b> seleziona un’esecuzione per leggerne l’analisi. Torna a <b>Simulazione</b> per vederla sulla mappa.</p>
+  <p>In <b>Simulazioni</b> puoi aprire, modificare o duplicare una configurazione. Salva prima i materiali, poi la simulazione. Cambia nome per salvare una copia.</p>
+  <p>In <b>Storico</b> seleziona un’esecuzione per leggerne l’analisi. Torna a <b>Panel</b> per vederla sulla mappa.</p>
   <p class="muted">${disclaimer}</p>`,
   )
 init().catch(message)

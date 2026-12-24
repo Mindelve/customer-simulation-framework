@@ -1,6 +1,7 @@
 import json
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+import subprocess
 from tempfile import TemporaryDirectory
 from threading import Event, Thread
 import time
@@ -55,11 +56,12 @@ class UiTests(unittest.TestCase):
         def respond(*args):
             entered.set()
             release.wait(3)
-            return "one", "formato errato"
+            return "one", "risposta non valida riservata"
 
         plan = self.ui.preview(self.data, self.catalog)
         with TemporaryDirectory() as work, patch.object(runner, "ROOT", Path(work)), \
-                patch.object(runner.codex, "check_login"), patch.object(runner.codex, "execute", respond):
+                patch.object(runner.codex, "check_login"), patch.object(runner.codex, "execute", respond), \
+                self.assertLogs("ui.simulation", level="INFO") as logs:
             self.ui.start(plan["ticket"])
             try:
                 self.assertTrue(entered.wait(2))
@@ -70,16 +72,34 @@ class UiTests(unittest.TestCase):
                 release.set()
             run = self.wait_done()
             self.assertEqual(run["metrics"]["failed"], 1)
-            self.assertEqual(run["jobs"][0]["raw"], "formato errato")
+            self.assertEqual(run["jobs"][0]["raw"], "risposta non valida riservata")
             self.assertTrue(run["jobs"][0]["error"])
             with self.assertRaises(ValueError):
                 self.ui.start(plan["ticket"])
+        output = "\n".join(logs.output)
+        self.assertIn("marco_rinaldi_A_1 avviata", output)
+        self.assertIn("marco_rinaldi_A_1 fallita", output)
+        self.assertIn("0 completate, 1 fallite", output)
+        self.assertNotIn("risposta non valida riservata", output)
 
     def test_login_error(self):
         plan = self.ui.preview(self.data, self.catalog)
-        with patch.object(runner.codex, "check_login", side_effect=RuntimeError("Login mancante")):
+        with patch.object(runner.codex, "check_login", side_effect=RuntimeError("Login mancante")), \
+                self.assertLogs("ui.simulation", level="ERROR") as logs:
             self.ui.start(plan["ticket"])
             self.assertEqual(self.wait_done()["error"], "Login mancante")
+        self.assertIn("Login mancante", "\n".join(logs.output))
+
+    def test_cli_error_logs_exit_code_without_command_or_output(self):
+        plan = self.ui.preview(self.data, self.catalog)
+        error = subprocess.CalledProcessError(7, ["codex", "argomento riservato"], stderr="output riservato")
+        with patch.object(runner.codex, "check_login", side_effect=error), \
+                self.assertLogs("ui.simulation", level="ERROR") as logs:
+            self.ui.start(plan["ticket"])
+            self.assertIn("Consulta il terminale", self.wait_done()["error"])
+        output = "\n".join(logs.output)
+        self.assertIn("codice di uscita CLI 7", output)
+        self.assertNotIn("riservato", output)
 
     def test_analysis_and_read_only_archive(self):
         response = dict.fromkeys(analysis.SCORES)
@@ -132,6 +152,10 @@ class UiTests(unittest.TestCase):
                 with urlopen(Request(url + "/api/preview", json.dumps(self.data).encode(), headers)) as result:
                     self.assertEqual(len(json.load(result)["jobs"]), 1)
                 self.assertIsNone(self.ui.snapshot())
+                _log.reset_mock()
+                with urlopen(url + "/api/current") as result:
+                    self.assertIsNone(json.load(result))
+                _log.assert_not_called()
             finally:
                 server.shutdown()
                 thread.join()

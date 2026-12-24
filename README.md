@@ -26,6 +26,8 @@ Dopo l'installazione, fai doppio clic su [Avvia Simula.bat](Avvia%20Simula.bat) 
 
 Con l'ambiente virtuale attivo puoi usare anche `python launch_ui.py`. Il browser si apre su [Simula](http://127.0.0.1:8765/). Il server ascolta solo su `127.0.0.1`. Usa `--port 8766` se la porta è occupata o `--no-browser` per aprire manualmente l'indirizzo stampato. Non servono dipendenze aggiuntive, build o chiavi API.
 
+Il terminale che avvia Simula mostra con orario l'avvio delle sessioni, il loro esito, l'analisi e i dettagli tecnici degli errori. I dettagli includono il codice di uscita o il timeout quando disponibili. Materiali, risposte e output integrale delle CLI restano fuori dai log.
+
 1. **Simulazione** apre il panel dei sei profili industriali di `experiments/demo/experiment.yaml`. Seleziona un edificio o passa a **Elenco** per leggere il profilo attuale e il prompt composto dal framework.
 2. **Configura** carica uno YAML di partenza. Scegli i clienti, lo scenario, il protocollo, il materiale, il provider, il modello e la concorrenza. Puoi usare un testo nuovo per ciascuna variante. Varianti, ripetizioni, effort e impostazioni specifiche dell'analista derivano dallo YAML. **Applica al panel** controlla il piano offline. Nessun file sorgente viene modificato.
 3. **Avvia simulazione** mostra gli identificativi e il consumo previsto. Verifica la quota prima di scegliere **Conferma avvio**. Il server accetta una sola esecuzione alla volta. Il browser aggiorna gli stati via HTTP. Attendi la conclusione prima di interrompere il server con Ctrl+C. Chiudere la scheda lascia il lavoro attivo.
@@ -36,17 +38,16 @@ La configurazione web è temporanea fino al lancio. La UI copia i testi in `mate
 
 ### Provider e abbonamenti
 
-- Codex usa `codex` nel PATH, login ChatGPT e `gpt-6-luna` con effort `low` nelle demo. Per cambiare modello usa `--model gpt-6.2-sol` oppure modifica lo YAML. Verifica prima il catalogo con `codex debug models`.
-- Claude usa `claude` nel PATH oppure il percorso completo in `CLAUDE_EXE`. Sul PC di collaudo è disponibile nella cartella dell'estensione VS Code. Per una prova reale scegli esplicitamente `--provider claude --model claude-haiku-5-5` o `--provider claude --model claude-sonnet-5-6`.
+- Codex cerca `codex` nel PATH e, su Windows, anche nell'estensione Codex nella cartella standard di VS Code. Se `CODEX_HOME` e `HOME` non sono configurati su Windows, usa la cartella `%USERPROFILE%\.codex` già esistente. Le demo usano login ChatGPT, `gpt-6-luna` ed effort `low`. Per cambiare modello usa `--model gpt-6.2-sol` oppure modifica lo YAML. Verifica prima il catalogo con `codex debug models`.
+- Claude cerca il percorso esplicito in `CLAUDE_EXE` e poi la CLI nel PATH. Su Windows cerca anche l'eseguibile dell'estensione Claude Code nella cartella standard di VS Code. Per le installazioni in altre cartelle imposta `CLAUDE_EXE`. Per una prova reale scegli esplicitamente `--provider claude --model claude-haiku-5-5` o `--provider claude --model claude-sonnet-5-6`.
 
 ```powershell
-# Solo se la CLI è quella dell'estensione Windows collaudata
-$env:CLAUDE_EXE = "$HOME\.vscode\extensions\anthropic.claude-code-2.1.357-win32-x64\resources\native-binary\claude.exe"
-& $env:CLAUDE_EXE auth status
 & $sim run experiments/demo/single.yaml --provider claude --model claude-haiku-5-5 --dry-run
 ```
 
-Il programma controlla il login, esclude le variabili delle chiavi API e non richiede fallback. Usa solo CLI e account di fiducia. Il consumo e le eventuali opzioni di spesa aggiuntiva sono gestiti dal provider. Non inserire credenziali o dati sensibili nei materiali, che sono inviati al provider e salvati in chiaro nei risultati locali.
+Simula avvia la CLI selezionata e controlla che il login con abbonamento sia attivo. Esclude le variabili delle chiavi API e mantiene provider e modello dichiarati. Usa solo CLI e account di fiducia. Il consumo e le eventuali opzioni di spesa aggiuntiva sono gestiti dal provider. Non inserire credenziali o dati sensibili nei materiali, che sono inviati al provider e salvati in chiaro nei risultati locali.
+
+Il 24 dicembre 2026, i dry-run di `demo/single.yaml` hanno pianificato `marco_rinaldi_A_1` per entrambi i provider. Sullo stesso PC Windows, una sessione cliente per provider è stata completata dal server locale con i login esistenti, senza impostare `CLAUDE_EXE` o `CODEX_HOME`. Il controllo del login è riuscito per entrambe le CLI con il PATH di sistema e utente, che su quel PC non conteneva gli eseguibili. Con quel PATH è riuscita anche una sessione Codex tramite la CLI del framework. Il rilevamento delle estensioni copre la cartella standard di VS Code su Windows.
 
 ## Risultati
 

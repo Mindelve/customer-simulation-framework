@@ -1,6 +1,7 @@
 """Bridge between the local HTTP UI and the framework's offline plan and runner."""
 
 import json
+import logging
 from secrets import token_hex
 from tempfile import TemporaryDirectory
 from pathlib import Path
@@ -10,6 +11,10 @@ import yaml
 
 from customer_simulation import runner, analysis
 from customer_simulation.context import ROOT, read
+from .diagnostics import exception_details
+
+
+logger = logging.getLogger(__name__)
 
 
 def local_file(path):
@@ -136,32 +141,47 @@ class Simulation:
                 for filename, text in materials.items():
                     (directory / filename).write_text(text, encoding="utf-8", newline="")
                 materials.clear()
-            if states[name] in ("completed", "failed"):
+            state = states[name]
+            if state in ("completed", "failed"):
                 rows[name] = json.loads(read(directory / "responses" / f"{name}.json"))
             else:
-                rows[name] = dict(rows[name], status=states[name])
+                rows[name] = dict(rows[name], status=state)
+            if state == "failed":
+                logger.error("%s · %s fallita · %r", directory.name, name, rows[name]["error"])
+            elif state == "completed":
+                logger.info("%s · %s completata", directory.name, name)
+            else:
+                logger.info("%s · %s avviata", directory.name, name)
             self.update(directory=directory.name, jobs=list(rows.values()))
 
         try:
+            logger.info("Avvio %s · %s / %s · %d sessioni · verifica accesso alla CLI",
+                        config["name"], config["provider"], config["model"], len(jobs))
             if (ROOT / "results").resolve() != ROOT / "results":
                 raise ValueError("Cartella risultati non valida")
             directory, results = runner.run(config, schema, jobs, progress)
             failed = any(r["status"] == "failed" for r in results)
             report = config["analysis"]["enabled"] and not failed
             self.update(phase="analyzing", analysis="Analisi in corso")
+            logger.info("%s · Calcolo metriche%s", directory.name, " e report" if report else "")
             try:
                 metrics = analysis.analyze(directory, qualitative=report)
-            except Exception:
+            except Exception as exc:
                 if report:
+                    logger.error("%s · Report non riuscito · %s", directory.name, exception_details(exc))
                     self.update(phase="finished", metrics=analysis.calculate_metrics(results),
-                                analysis="Errore nel report", error="Report non riuscito. Controlla la CLI dell’analista.")
+                                analysis="Errore nel report", error="Report non riuscito. Consulta il terminale di Simula.")
                     return
                 raise
             label = "Report pronto" if report else "Metriche pronte"
             if failed and config["analysis"]["enabled"]:
                 label += " · Report saltato per errori nel panel"
-            self.update(phase="finished", metrics=metrics, analysis=label, reports=reports(directory))
+            saved_reports = reports(directory)
+            logger.info("%s · %d completate, %d fallite · %s",
+                        directory.name, metrics["completed"], metrics["failed"], label)
+            self.update(phase="finished", metrics=metrics, analysis=label, reports=saved_reports)
         except Exception as exc:
+            logger.error("%s · Operazione fallita · %s", config["name"], exception_details(exc))
             self.update(phase="error", error=str(exc) if isinstance(exc, (ValueError, RuntimeError))
-                        else "Operazione fallita. Verifica CLI, login e cartella dei risultati.",
+                        else "Operazione fallita. Consulta il terminale di Simula.",
                         analysis="Analisi non completata")

@@ -1,6 +1,7 @@
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 from pathlib import Path
 import re
 import webbrowser
@@ -9,14 +10,17 @@ import jsonschema
 
 from customer_simulation import runner, codex, claude
 from customer_simulation.context import ROOT, read
+from .diagnostics import exception_details
 from .simulation import Simulation, archive, history, local_file
 
 
+logger = logging.getLogger(__name__)
 UI = Path(__file__).resolve().parent
 STATIC = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
+    "/Montserrat-variable.ttf": ("Montserrat-variable.ttf", "font/ttf"),
     "/buildings.png": ("buildings.png", "image/png"),
 }
 
@@ -56,6 +60,10 @@ def catalog():
 
 
 class Handler(BaseHTTPRequestHandler):
+    def log_request(self, code="-", size="-"):
+        if code != 200 or self.path != "/api/current":
+            super().log_request(code, size)
+
     def send(self, body, mime, status=200):
         self.send_response(status)
         self.send_header("Content-Type", mime)
@@ -80,7 +88,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/catalog":
             try:
                 return self.respond(catalog())
-            except (OSError, ValueError):
+            except (OSError, ValueError) as exc:
+                logger.warning("Catalogo non disponibile · %s", exception_details(exc))
                 return self.respond({"error": "Controlla i profili e le configurazioni in experiments/."}, 400)
         if self.path == "/api/current":
             return self.respond(self.server.simulation.snapshot())
@@ -89,7 +98,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/history/"):
             try:
                 return self.respond(archive(self.path.removeprefix("/api/history/")))
-            except (ValueError, KeyError, TypeError, OSError, yaml.YAMLError):
+            except (ValueError, KeyError, TypeError, OSError, yaml.YAMLError) as exc:
+                logger.warning("Risultati non disponibili · %s", exception_details(exc))
                 return self.respond({"error": "Risultati mancanti o non leggibili."}, 404)
         if self.path in STATIC:
             name, mime = STATIC[self.path]
@@ -115,8 +125,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.respond(simulation.start(data["ticket"]), 202)
             self.send_error(404)
         except ValueError as exc:
+            logger.warning("Richiesta rifiutata · %s", exception_details(exc))
             self.respond({"error": str(exc)}, 400)
-        except (TypeError, KeyError, AttributeError, OSError, yaml.YAMLError, jsonschema.SchemaError):
+        except (TypeError, KeyError, AttributeError, OSError, yaml.YAMLError, jsonschema.SchemaError) as exc:
+            logger.warning("Configurazione non valida · %s", exception_details(exc))
             self.respond({"error": "Configurazione non valida. Ricarica e verifica i file."}, 400)
 
 
@@ -125,6 +137,7 @@ def main():
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
         server.simulation = Simulation()
         url = f"http://127.0.0.1:{server.server_port}/"
@@ -134,4 +147,4 @@ def main():
         try:
             server.serve_forever()
         except KeyboardInterrupt:
-            pass
+            logger.info("Simula arrestato")

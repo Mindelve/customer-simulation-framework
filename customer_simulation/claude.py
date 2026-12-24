@@ -1,18 +1,37 @@
 import json
 import os
 from pathlib import Path
+from shutil import which
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
+from .cli_paths import vscode_executable
+
 MODELS = ("claude-sonnet-5-6", "claude-haiku-5-5")
+MISSING_CLI = "CLI Claude non trovata. Installa la CLI o imposta CLAUDE_EXE con il percorso di claude.exe."
+
+
+def executable():
+    configured = os.environ.get("CLAUDE_EXE")
+    if configured:
+        return configured
+    installed = which("claude.exe" if sys.platform == "win32" else "claude")
+    if not installed and sys.platform == "win32":
+        installed = vscode_executable("anthropic.claude-code-*-win32-*/resources/native-binary/claude.exe")
+    if not installed:
+        raise RuntimeError(MISSING_CLI)
+    return installed
 
 
 def call(flags, work, prompt="", timeout=120):
-    command = [os.environ.get("CLAUDE_EXE", "claude"), "--restricted", "--safe-mode",
-               "--strict-mcp-config", *flags]
+    command = [executable(), "--restricted", "--safe-mode", "--strict-mcp-config", *flags]
     env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE_CODE_"))}
-    result = subprocess.run(command, env=env, input=prompt, cwd=work, capture_output=True,
-                            encoding="utf-8", timeout=timeout, check=True)
+    try:
+        result = subprocess.run(command, env=env, input=prompt, cwd=work, capture_output=True,
+                                encoding="utf-8", timeout=timeout, check=True)
+    except FileNotFoundError as exc:
+        raise RuntimeError(MISSING_CLI) from exc
     return json.loads(result.stdout)
 
 

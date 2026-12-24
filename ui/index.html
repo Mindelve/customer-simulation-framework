@@ -17,7 +17,7 @@
             <path fill="#4923cc" d="M19 21 34 12.5v16L19 37Z" /></svg
           >Simula</strong
         >
-        <nav>
+        <nav aria-label="Navigazione principale">
           <button id="simulation" aria-current="page"><i data-icon="cube"></i>Simulazione</button>
           <button id="analysis"><i data-icon="chart"></i>Analisi</button>
           <button id="history"><i data-icon="history"></i>Storico</button>
@@ -46,15 +46,15 @@
           </div>
         </div>
         <div id="panel">
-          <div id="scene">
-            <div class="toolbar">
-              <div class="switch">
-                <button id="map" aria-pressed="true"><i data-icon="map"></i>Mappa</button>
-                <button id="list" aria-pressed="false"><i data-icon="list"></i>Elenco</button>
-              </div>
-              <div id="filters" class="row"></div>
-              <button id="expand" class="btn" aria-label="Espandi vista"><i data-icon="expand"></i></button>
+          <div class="toolbar">
+            <div class="switch" role="group" aria-label="Vista del panel">
+              <button id="map" aria-pressed="true" aria-controls="city"><i data-icon="map"></i>Mappa</button>
+              <button id="list" aria-pressed="false" aria-controls="city"><i data-icon="list"></i>Elenco</button>
             </div>
+            <div id="filters" class="row"></div>
+            <button id="expand" class="btn" aria-label="Espandi vista"><i data-icon="expand"></i></button>
+          </div>
+          <div id="scene">
             <div id="city"></div>
           </div>
           <div class="foot">

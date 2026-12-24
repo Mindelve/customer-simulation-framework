@@ -58,6 +58,57 @@ class MetricsTests(unittest.TestCase):
         self.assertIsNone(analysis.summarize(rows[-1:])["attention"]["rate"])
 
 
+class ProviderSetupTests(unittest.TestCase):
+    def test_claude_prefers_explicit_path_then_path_then_vscode(self):
+        claude = runner.claude
+        with TemporaryDirectory() as work, patch.object(claude.sys, "platform", "win32"), \
+                patch.object(Path, "home", return_value=Path(work)), \
+                patch.dict(claude.os.environ, {}, clear=True), patch.object(claude, "which") as which:
+            extension = Path(work) / ".vscode/extensions/anthropic.claude-code-2.1.357-win32-x64"
+            binary = extension / "resources/native-binary/claude.exe"
+            binary.parent.mkdir(parents=True)
+            binary.touch()
+            which.return_value = "path-cli"
+            with patch.dict(claude.os.environ, {"CLAUDE_EXE": "custom-cli"}):
+                self.assertEqual(claude.executable(), "custom-cli")
+                which.assert_not_called()
+            self.assertEqual(claude.executable(), "path-cli")
+            which.return_value = None
+            self.assertEqual(claude.executable(), str(binary))
+            binary.unlink()
+            with self.assertRaisesRegex(RuntimeError, "CLI Claude non trovata"):
+                claude.check_login()
+
+    def test_codex_prefers_path_then_vscode(self):
+        codex = runner.codex
+        with TemporaryDirectory() as work, patch.object(codex.sys, "platform", "win32"), \
+                patch.object(Path, "home", return_value=Path(work)), patch.object(codex, "which") as which:
+            extension = Path(work) / ".vscode/extensions/openai.chatgpt-26.1218.51550-win32-x64"
+            binary = extension / "bin/windows-x86_64/codex.exe"
+            binary.parent.mkdir(parents=True)
+            binary.touch()
+            which.return_value = "path-cli"
+            self.assertEqual(codex.executable(), "path-cli")
+            which.return_value = None
+            self.assertEqual(codex.executable(), str(binary))
+            binary.unlink()
+            with self.assertRaisesRegex(RuntimeError, "CLI Codex non trovata"):
+                codex.check_login()
+
+    def test_codex_uses_existing_windows_configuration_without_overriding_home(self):
+        codex = runner.codex
+        with TemporaryDirectory() as work, patch.object(codex.sys, "platform", "win32"), \
+                patch.dict(codex.os.environ, {"USERPROFILE": work}, clear=True):
+            self.assertNotIn("CODEX_HOME", codex.environment())
+            home = Path(work) / ".codex"
+            home.mkdir()
+            self.assertEqual(codex.environment()["CODEX_HOME"], str(home))
+            with patch.dict(codex.os.environ, {"HOME": "custom-home"}):
+                self.assertNotIn("CODEX_HOME", codex.environment())
+            with patch.dict(codex.os.environ, {"CODEX_HOME": "custom-codex-home"}):
+                self.assertEqual(codex.environment()["CODEX_HOME"], "custom-codex-home")
+
+
 class PlanTests(unittest.TestCase):
     def test_variants(self):
         path = DEMO.with_name("ab.yaml")
@@ -116,7 +167,9 @@ class OfflineWorkflowTests(unittest.TestCase):
             self.assertEqual(cli.call_count, 4)
 
     def test_login_refuses_api(self):
-        with patch.object(subprocess, "run") as call:
+        with patch.object(subprocess, "run") as call, \
+                patch.object(runner.codex, "executable", return_value="codex"), \
+                patch.object(runner.claude, "executable", return_value="claude"):
             call.return_value = subprocess.CompletedProcess([], 0, stdout="API key", stderr="")
             with self.assertRaises(RuntimeError):
                 runner.codex.check_login()

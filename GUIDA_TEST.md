@@ -14,6 +14,8 @@ Scegli una domanda prima di scrivere il materiale. Tienila nei tuoi appunti, fuo
 
 Avvia `.\.venv\Scripts\python.exe launch_ui.py` dalla radice del progetto dopo l'[installazione](README.md#avvio-in-powershell). In **Configura** scegli `demo/single.yaml`, `demo/experiment.yaml` o `demo/ab.yaml`. Con **Applica al panel** puoi esaminare i profili e il materiale offline. **Avvia simulazione** mostra il piano verificato e il conteggio delle sessioni prima della conferma. Per una prova reale controlla login e quota. Le istruzioni nelle sezioni successive valgono anche per la scelta del test e l'interpretazione dei risultati.
 
+Simula avvia la CLI del provider alla conferma. Su Windows può trovare Codex e Claude Code anche nella cartella standard delle estensioni di VS Code. Per configurazioni personalizzate vedi [Provider e abbonamenti](README.md#provider-e-abbonamenti).
+
 Nella mappa il punto accanto al nome indica lo stato tecnico. Per il protocollo pubblicitario, `ignore` produce l'etichetta grigia **Ignorato**, anche quando il cliente si è fermato. Per le altre azioni, la UI mostra verde con soli segnali positivi, rosso con soli segnali negativi e giallo per segnali misti o assenti. Queste etichette sono una sintesi visiva. I segnali originali restano leggibili nel dettaglio.
 
 Per A/B scegli la variante sulla mappa. Il contatore mostra le sessioni dell'intero esperimento. In **Analisi** puoi filtrare le metriche per variante e aprire le risposte individuali. Il report qualitativo riguarda sempre l'intero panel. Per confrontare esecuzioni diverse usa **Storico**.

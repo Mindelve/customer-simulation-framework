@@ -53,8 +53,8 @@ let people = [],
   variant,
   repetition = 1
 const pretty = (s) => (s.charAt(0).toUpperCase() + s.slice(1).replaceAll('_', ' ')).replace(/ ab$/i, ' A/B')
-const block = (title, text, open = false) =>
-  `<details ${open ? 'open' : ''}><summary>${esc(title)}</summary><pre>${esc(text)}</pre></details>`
+const block = (title, text, open = false, technical = false) =>
+  `<details ${open ? 'open' : ''}><summary>${esc(title)}</summary><pre${technical ? ' class="identifier"' : ''}>${esc(text)}</pre></details>`
 function profile(id) {
   const text = catalog.profiles[id] || ''
   const [name, ...role] = text.startsWith('# ') ? text.split('\n')[0].slice(2).split(',') : [id]
@@ -70,14 +70,14 @@ function detail(p) {
   selected = p.id
   modal(
     p.name,
-    `<p class="muted">${esc(p.role)} · ID ${esc(p.id)} · Variante ${esc(p.variant)} · Rip. ${esc(p.repetition)}</p>
+    `<p class="muted">${esc(p.role)} · ID <code class="identifier">${esc(p.id)}</code> · Variante ${esc(p.variant)} · Rip. ${esc(p.repetition)}</p>
     <p class="row">${dot(p.status)}${states[p.status]} ${reaction(p)}</p>
     ${p.error ? `<p class="error">${esc(p.error)}</p>` : ''}
     ${p.structured ? `<h3>Prima reazione</h3><p>${esc(p.structured.first_reaction || '—')}</p>` : ''}
     ${p.text ? block('Profilo attuale', p.text, !p.structured) : ''}
     ${p.instructions ? block('Istruzioni originali', p.instructions) : ''}
     ${p.prompt ? block('Prompt completo', p.prompt) : ''}
-    ${p.structured ? block('Risultati strutturati', JSON.stringify(p.structured, null, 2), true) : ''}
+    ${p.structured ? block('Risultati strutturati', JSON.stringify(p.structured, null, 2), true, true) : ''}
     ${p.raw != null ? block('Risposta originale', p.raw) : ''}`,
     true,
   )
@@ -143,7 +143,7 @@ function draw() {
         return `<button class="building" style="${style}" title="${esc(p.name)} · ${esc(states[p.status])}">
       <span class="model ${image > 2 ? 'lower' : ''}" style="background-position:${(image % 3) * 50}% ${image > 2 ? 100 : 0}%"></span>
       <span class="tag">${dot(p.status)}${esc(p.name)}${reaction(p, !asList)}</span>
-      ${asList ? `<span>${esc(p.role)}</span><span>${states[p.status]}</span>` : ''}</button>`
+      ${asList ? `<span class="profile-role">${esc(p.role)}</span><span class="profile-status">${states[p.status]}</span>` : ''}</button>`
       })
       .join('')
   city.querySelectorAll('button').forEach((el, i) => (el.onclick = () => detail(people[i])))
@@ -155,6 +155,7 @@ function view(list) {
   asList = list
   $('#map').setAttribute('aria-pressed', !list)
   $('#list').setAttribute('aria-pressed', list)
+  showHint()
   draw()
 }
 $('#map').onclick = () => view(false)
@@ -184,6 +185,12 @@ function message(error) {
   const offline = error instanceof TypeError
   $('.server').innerHTML =
     dot(offline ? 'failed' : 'completed') + (offline ? 'Server non raggiungibile' : 'Server locale')
+}
+function showHint() {
+  const target = asList ? 'un cliente' : 'un edificio'
+  $('.hint').innerHTML = current?.metrics
+    ? icon('chart') + esc(current.analysis) + ` · Seleziona ${target} per leggere la risposta.`
+    : icon('pointer') + `Seleziona ${target} per consultare il profilo e la risposta.`
 }
 function showPanel() {
   const c = current.config
@@ -218,16 +225,14 @@ function showPanel() {
         ? 'Avvia simulazione'
         : 'Nuova simulazione')
   $('#results').hidden = !current.metrics
-  $('.hint').innerHTML = current.metrics
-    ? icon('chart') + esc(current.analysis) + ' · Seleziona un edificio per leggere la risposta.'
-    : icon('pointer') + 'Seleziona un edificio per consultare il profilo e la risposta.'
+  showHint()
   $('#meta').innerHTML = [
     ['users', c.profiles.length + (c.profiles.length === 1 ? ' cliente sintetico' : ' clienti sintetici')],
     ['feed', pretty(c.scenario)],
     ['ad', pretty(c.protocol)],
     ['cpu', c.model],
   ]
-    .map(([k, v]) => `<span>${icon(k)}${esc(v)}</span>`)
+    .map(([k, v]) => `<span${k === 'cpu' ? ' class="identifier"' : ''}>${icon(k)}${esc(v)}</span>`)
     .join('')
   $('#progress').innerHTML =
     `<progress aria-label="Sessioni completate" value="${done}" max="${total}"></progress><b>${done} / ${total}</b> completati${failed ? ' · ' + failed + ' errori' : ''}`
@@ -534,7 +539,7 @@ function dashboard(filter = '') {
   $('#page').innerHTML =
     title +
     `
-    <div class="row summaryline"><b>${c.profiles.length} clienti sintetici</b> · ${esc(c.model)} · ${esc(current.analysis)}
+    <div class="row summaryline"><b>${c.profiles.length} clienti sintetici</b><span class="identifier">${esc(c.model)}</span><span>${esc(current.analysis)}</span>
       ${keys.length > 1 ? `<select id="group" aria-label="Variante"><option value="">Tutte le varianti</option>${options(keys, filter)}</select>` : ''}</div>
     ${current.phase === 'incomplete' ? '<p class="error">Archivio parziale. Le metriche includono solo le risposte salvate.</p>' : ''}
     ${summary(metrics)}
@@ -578,8 +583,8 @@ async function showHistory() {
           ? rows
               .map(
                 (r) => `<button class="run" ${busy() ? 'disabled' : ''}>
-        <span>${esc(pretty(r.name))}<small>${esc(r.directory)}</small></span>
-        <span>${esc(r.model)}<small>${new Date(r.modified * 1000).toLocaleString('it-IT')}</small></span>
+        <span>${esc(pretty(r.name))}<small class="identifier">${esc(r.directory)}</small></span>
+        <span><span class="identifier">${esc(r.model)}</span><small>${new Date(r.modified * 1000).toLocaleString('it-IT')}</small></span>
         <span>${r.report ? 'Con report' : ''}</span>${icon('chart')}</button>`,
               )
               .join('')

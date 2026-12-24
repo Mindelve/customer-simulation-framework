@@ -59,6 +59,30 @@ def catalog():
                 models={"codex": codex.MODELS, "claude": claude.MODELS})
 
 
+def save_source(data, catalog):
+    kind, name, text, previous = data["kind"], data["name"], data["text"], data["previous"]
+    if kind not in ("scenarios", "materials"):
+        raise ValueError("Tipo di contenuto non modificabile")
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("Scrivi un testo prima di salvare")
+    path = ROOT / "scenarios" / f"{name}.md" if kind == "scenarios" else ROOT / "experiments" / name
+    if previous is None:
+        pattern = r"[a-zA-Z0-9_-]+" if kind == "scenarios" else r"([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+\.md"
+        if not re.fullmatch(pattern, name) or not path.parent.is_dir() or path.parent.resolve() != path.parent:
+            raise ValueError("Usa solo lettere, numeri, trattini e underscore nel nome del file")
+        if path.exists():
+            raise ValueError("Esiste già un file con questo nome. Scegline un altro.")
+    elif catalog[kind].get(name) != previous:
+        raise ValueError("Il file è cambiato dopo l'apertura. Copia il tuo testo e ricarica la pagina.")
+    content = text.encode("utf-8")
+    tmp = path.with_suffix(".tmp")
+    try:
+        tmp.write_bytes(content)
+        tmp.replace(path)
+    except OSError as exc:
+        raise ValueError("File non salvato. Controlla i permessi e lo spazio su disco.") from exc
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_request(self, code="-", size="-"):
         if code != 200 or self.path != "/api/current":
@@ -121,6 +145,9 @@ class Handler(BaseHTTPRequestHandler):
             simulation = self.server.simulation
             if self.path == "/api/preview":
                 return self.respond(simulation.preview(data, catalog()))
+            if self.path == "/api/save":
+                save_source(data, catalog())
+                return self.respond({"name": data["name"]})
             if self.path == "/api/start":
                 return self.respond(simulation.start(data["ticket"]), 202)
             self.send_error(404)

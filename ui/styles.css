@@ -77,7 +77,7 @@ svg {
   flex: none;
 }
 .wrap {
-  width: min(calc(100% - 48px), 1440px);
+  width: calc(100% - 48px);
   margin: auto;
 }
 header {
@@ -569,8 +569,6 @@ dialog p {
 }
 
 #page {
-  max-width: 1120px;
-  margin: auto;
   padding-bottom: 50px;
 }
 #form,
@@ -578,6 +576,35 @@ dialog p {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
+}
+#form {
+  grid-template-columns: 320px 320px minmax(0, 1fr);
+}
+.contents {
+  display: flex;
+  flex-direction: column;
+}
+.editors {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 24px;
+}
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.editor textarea {
+  flex: 1;
+  min-height: 280px;
+  margin: 0;
+  line-height: 1.7;
+}
+.editor .row {
+  flex-wrap: wrap;
+  min-height: 40px;
 }
 .sheet {
   background: var(--paper);
@@ -625,12 +652,6 @@ select {
 textarea {
   resize: vertical;
   min-height: 110px;
-}
-textarea[readonly] {
-  background: var(--surface);
-}
-.stimulus textarea {
-  line-height: 1.7;
 }
 input[type='checkbox'] {
   accent-color: var(--accent);
@@ -788,7 +809,21 @@ small {
   margin-top: 10px;
   max-width: 70ch;
 }
+@media (max-width: 1400px) {
+  #form {
+    grid-template-columns: 320px minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+  .contents {
+    grid-area: 1 / 2 / span 2;
+    align-self: start;
+  }
+}
 @media (max-width: 780px) {
+  .contents {
+    grid-area: auto;
+    align-self: auto;
+  }
   #form,
   #page > .pair {
     grid-template-columns: 1fr;

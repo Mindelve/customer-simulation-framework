@@ -1,0 +1,1 @@
+Ti viene inviato il messaggio da una persona che conosci che ti chiede di guardare il sito di questa startup e vedere se ti può interessare.

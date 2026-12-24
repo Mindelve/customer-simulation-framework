@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from customer_simulation import analysis, runner
-from ui.server import Handler, catalog
+from ui.server import Handler, catalog, save_source
 from ui.simulation import Simulation, archive
 
 
@@ -40,6 +40,31 @@ class UiTests(unittest.TestCase):
                         dict(provider="shell"), dict(model="auto"), dict(concurrency=False)):
             with self.subTest(changes=changes), self.assertRaises((KeyError, ValueError)):
                 self.ui.preview(self.data | changes, self.catalog)
+
+    def test_save_sources(self):
+        def save(kind, name, text, previous=None):
+            save_source(dict(kind=kind, name=name, text=text, previous=previous), files)
+
+        with TemporaryDirectory() as work, patch("ui.server.ROOT", Path(work).resolve()):
+            root = Path(work).resolve()
+            (root / "scenarios").mkdir()
+            (root / "experiments/demo").mkdir(parents=True)
+            files = {"scenarios": {}, "materials": {}}
+            save("scenarios", "email", "Apri la posta.\nÈ tardi.")
+            save("materials", "demo/nuovo.md", "Testo")
+            scenario = root / "scenarios/email.md"
+            self.assertEqual(scenario.read_bytes().decode("utf-8"), "Apri la posta.\nÈ tardi.")
+            files["scenarios"]["email"] = "Apri la posta.\nÈ tardi."
+            save("scenarios", "email", "Aggiornato", files["scenarios"]["email"])
+            for args in (("scenarios", "email", "Sovrascritto"), ("scenarios", "email", "Conflitto", "vecchio"),
+                         ("scenarios", "../fuori", "x"), ("materials", "../fuori.md", "x"),
+                         ("materials", "../scenarios/email.md", "x", "Aggiornato"),
+                         ("materials", "demo/single.yaml", "x"), ("materials", "assente/a.md", "x"),
+                         ("profiles", "marco", "x"), ("scenarios", "vuoto", " ")):
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    save(*args)
+            self.assertEqual(scenario.read_text(encoding="utf-8"), "Aggiornato")
+            self.assertEqual({p.name for p in root.rglob("*") if p.is_file()}, {"email.md", "nuovo.md"})
 
     def wait_done(self):
         deadline = time.monotonic() + 5

@@ -176,7 +176,11 @@ async function api(path, body) {
       ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }
       : {},
   )
-  if (!res.ok) throw new Error((await res.json()).error || 'Richiesta non valida')
+  if (!res.ok) {
+    // The page is read from disk at every load, so it can be newer than the running server.
+    const data = await res.json().catch(() => ({ error: 'Il server di Simula non è aggiornato. Riavvialo e riprova.' }))
+    throw new Error(data.error || 'Richiesta non valida')
+  }
   return res.json()
 }
 function message(error) {
@@ -272,9 +276,99 @@ function navigate(id) {
     )
   window.scrollTo(0, 0)
 }
+const changed = (area) => area.value !== area.defaultValue
+const leave = () =>
+  $('#page').hidden ||
+  ![...document.querySelectorAll('#form textarea')].some(changed) ||
+  confirm('Le modifiche non salvate andranno perse. Vuoi continuare?')
+$('nav').addEventListener('click', (e) => leave() || e.stopPropagation(), true)
+window.onbeforeunload = (e) => {
+  if (!$('#page').hidden && [...document.querySelectorAll('#form textarea')].some(changed)) e.preventDefault()
+}
+// The newline after <textarea> is dropped by the HTML parser and protects one in the text.
+const editor = (kind, name, label, source, text, folder) => `<div class="editor" data-kind="${kind}">
+  <label>${esc(label)}<select name="${name}">${options(Object.keys(catalog[kind]), source)}<option value="" ${source ? '' : 'selected'}>${kind === 'scenarios' ? 'Nuovo scenario' : 'Nuovo testo'}</option></select></label>
+  <textarea aria-label="Testo ${esc(label)}" required>\n${esc(source ? catalog[kind][source] : text)}</textarea>
+  <label class="filename">Nome del nuovo file in ${esc(folder)}<input pattern="[a-zA-Z0-9_\\-]+" title="Lettere, numeri, trattini e underscore, senza estensione" maxlength="80"></label>
+  <div class="row"><button type="button" class="btn save"></button><button type="button" class="btn revert">Annulla modifiche</button><small role="status"></small></div>
+</div>`
+function bindEditor(el, folder) {
+  const { kind } = el.dataset
+  const [select, area, name, save, revert, status] = [
+    'select', 'textarea', 'input', '.save', '.revert', '[role=status]',
+  ].map((s) => el.querySelector(s))
+  let opened = select.value
+  function refresh(note = '') {
+    const isNew = !select.value,
+      dirty = changed(area)
+    name.parentElement.hidden = !isNew
+    save.textContent = isNew ? 'Crea file' : 'Salva modifiche'
+    save.disabled = !area.value.trim() || (!isNew && !dirty)
+    revert.hidden = isNew || !dirty
+    status.textContent = note || (!isNew && dirty ? 'Modifiche non salvate' : '')
+    // A new material can run unsaved. The server reads every other text from its file.
+    area.setCustomValidity(
+      isNew
+        ? kind === 'scenarios' ? 'Crea il file dello scenario prima di continuare.' : ''
+        : dirty ? 'Salva o annulla le modifiche prima di continuare.' : '',
+    )
+  }
+  select.onchange = () => {
+    if (changed(area) && !confirm('Le modifiche non salvate andranno perse. Vuoi continuare?')) {
+      select.value = opened
+      return
+    }
+    opened = select.value
+    name.value = ''
+    area.defaultValue = area.value = catalog[kind][opened] || ''
+    refresh()
+  }
+  area.oninput = () => refresh()
+  revert.onclick = () => {
+    area.value = area.defaultValue
+    refresh()
+    area.focus()
+  }
+  name.onkeydown = (e) => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    save.click()
+  }
+  save.onclick = async () => {
+    const isNew = !select.value
+    name.required = isNew
+    const valid = name.reportValidity()
+    name.required = false
+    if (!valid) return
+    const id = isNew ? (kind === 'materials' ? folder : '') + name.value + (kind === 'materials' ? '.md' : '') : select.value
+    const text = area.value
+    save.disabled = select.disabled = true
+    try {
+      await api('save', { kind, name: id, text, previous: isNew ? null : area.defaultValue })
+      catalog[kind][id] = text
+      document.querySelectorAll(`.editor[data-kind="${kind}"]`).forEach((other) => {
+        const list = other.querySelector('select'),
+          copy = other.querySelector('textarea')
+        if (isNew) list.lastElementChild.before(new Option(id, id))
+        if (other !== el && list.value === id && !changed(copy)) copy.defaultValue = copy.value = text
+      })
+      select.value = opened = id
+      area.defaultValue = text
+      name.value = ''
+      refresh('File salvato')
+      if (current.phase === 'pending') current = await api('preview', draft)
+    } catch (err) {
+      refresh(err instanceof TypeError ? 'Server non raggiungibile. Il testo non è stato salvato.' : err.message)
+    } finally {
+      select.disabled = false
+    }
+  }
+  refresh()
+}
 function configure(d) {
   navigate('configure')
   const analyst = d.analysis || {}
+  const folder = d.preset.slice(0, d.preset.lastIndexOf('/') + 1)
   $('#page').innerHTML =
     `<div class="heading"><h1>Configura esperimento</h1><button class="btn" id="cancel">Annulla</button></div>
     <form id="form">
@@ -282,17 +376,13 @@ function configure(d) {
         <h2>Esperimento</h2>
         ${field('Configurazione di partenza', 'preset', Object.keys(catalog.presets), d.preset)}
         <label>Nome esperimento<input name="name" required pattern="[a-zA-Z0-9_\\-]+" title="Lettere, numeri, trattini e underscore" maxlength="80" value="${esc(d.name)}"></label>
-        <div class="pair">${field('Scenario', 'scenario', Object.keys(catalog.scenarios), d.scenario)}
-        ${field('Protocollo', 'protocol', Object.keys(catalog.protocols), d.protocol)}</div>
-        <h2>Materiale</h2>
-        ${Object.entries(d.variants)
-          .map(
-            ([k, v], i) => `<div class="stimulus">
-          <label>Variante ${esc(k)}<select name="source${i}">${options(Object.keys(catalog.materials), v.source)}<option value="" ${v.source ? '' : 'selected'}>Nuovo testo</option></select></label>
-          <textarea aria-label="Testo variante ${esc(k)}" rows="5" required ${v.source ? 'readonly' : ''}>${esc(v.source ? catalog.materials[v.source] : v.text)}</textarea></div>`,
-          )
-          .join('')}
-        <p class="muted">Usa solo testi privi di credenziali e dati sensibili. I contenuti vengono inviati al provider e salvati in locale.</p>
+        ${field('Protocollo', 'protocol', Object.keys(catalog.protocols), d.protocol)}
+        <h2>Esecuzione</h2>
+        <div class="pair">${field('Provider', 'provider', Object.keys(catalog.models), d.provider)}
+        ${field('Modello', 'model', catalog.models[d.provider], d.model)}</div>
+        <label>Agenti contemporanei<input name="concurrency" type="number" min="1" required value="${d.concurrency}"></label>
+        <label class="row"><input type="checkbox" name="report" ${d.report ? 'checked' : ''}>Report dell’analista (+1 sessione)</label>
+        <p class="muted">Effort ${esc(d.effort)} · Ripetizioni per variante ${d.repetitions}</p>
       </div>
       <div class="sheet">
         <h2>Clienti sintetici</h2>
@@ -302,38 +392,39 @@ function configure(d) {
             return `<label><input type="checkbox" name="profiles" value="${esc(id)}" ${d.profiles.includes(id) ? 'checked' : ''}><span>${esc(p.name)}<small>${esc(p.role)}</small></span></label>`
           })
           .join('')}</div>
-        <h2>Esecuzione</h2>
-        <div class="pair">${field('Provider', 'provider', Object.keys(catalog.models), d.provider)}
-        ${field('Modello', 'model', catalog.models[d.provider], d.model)}</div>
-        <label>Agenti contemporanei<input name="concurrency" type="number" min="1" required value="${d.concurrency}"></label>
-        <label class="row"><input type="checkbox" name="report" ${d.report ? 'checked' : ''}>Report dell’analista (+1 sessione)</label>
-        <p class="muted">Effort ${esc(d.effort)} · Ripetizioni per variante ${d.repetitions}</p>
+      </div>
+      <div class="sheet contents">
+        <h2>Scenario e materiale</h2>
+        <p class="muted">Salvare un file esistente lo aggiorna in tutti gli esperimenti che lo usano. Usa solo testi privi di credenziali e dati sensibili, perché vengono inviati al provider.</p>
+        <div class="editors">
+          ${editor('scenarios', 'scenario', 'Scenario', d.scenario, '', 'scenarios/')}
+          ${Object.entries(d.variants)
+            .map(([k, v], i) => editor('materials', 'source' + i, 'Materiale, variante ' + k, v.source, v.text, 'experiments/' + folder))
+            .join('')}
+        </div>
       </div>
       <div class="submit"><button class="btn" value="preview">Applica al panel</button>
       <button class="btn primary" value="run">${icon('play')}Verifica e avvia</button></div>
     </form>`
   const form = $('#form')
-  $('#cancel').onclick = home
-  form.elements.preset.onchange = (e) => configure(fromPreset(e.target.value))
+  $('#cancel').onclick = () => leave() && home()
+  form.elements.preset.onchange = (e) => {
+    if (leave()) configure(fromPreset(e.target.value))
+    else e.target.value = d.preset
+  }
   form.elements.model.required = true
   form.elements.provider.onchange = (e) => {
     form.elements.model.innerHTML =
       '<option value="">Scegli un modello</option>' + options(catalog.models[e.target.value], null)
   }
-  form.querySelectorAll('.stimulus').forEach((el) => {
-    const area = el.querySelector('textarea')
-    el.querySelector('select').onchange = (e) => {
-      area.readOnly = !!e.target.value
-      area.value = catalog.materials[e.target.value] || ''
-    }
-  })
+  form.querySelectorAll('.editor').forEach((el) => bindEditor(el, folder))
   form.onsubmit = async (e) => {
     e.preventDefault()
     const fd = new FormData(form)
     const variants = Object.fromEntries(
       Object.keys(d.variants).map((k, i) => [
         k,
-        { source: fd.get('source' + i), text: form.querySelectorAll('textarea')[i].value },
+        { source: fd.get('source' + i), text: form.querySelectorAll('[data-kind=materials] textarea')[i].value },
       ]),
     )
     const input = {
@@ -612,7 +703,7 @@ $('#history').onclick = showHistory
 $('#help').onclick = () =>
   modal(
     'Guida a Simula',
-    `<p>In <b>Configura</b> scegli un file YAML di partenza e i clienti. Applica il piano per vedere il panel senza consumare quota. Solo la conferma di avvio apre le sessioni.</p>
+    `<p>In <b>Configura</b> scegli un file YAML di partenza e i clienti. Puoi modificare i testi di scenario e materiale o creare nuovi file. Applica il piano per vedere il panel senza consumare quota. Solo la conferma di avvio apre le sessioni.</p>
   <p>Il punto vicino al nome indica lo stato tecnico. L’etichetta aggiuntiva riassume la reazione. Un cliente può prestare attenzione e poi ignorare il messaggio.</p>
   <p>Per le azioni diverse da <b>ignore</b>, il colore segue i segnali positivi o negativi. Segnali misti o assenti con un’azione registrata indicano una reazione interlocutoria.</p>
   <p>In <b>Storico</b> seleziona un’esecuzione per leggerne l’analisi. Torna a <b>Simulazione</b> per vederla sulla mappa.</p>
